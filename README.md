@@ -9,7 +9,9 @@ Live: https://linglab.org/clawtrainer
 - **Payout engines:** fair, every-Nth, random-within-cycle, independent draws, profit accumulator, random + guarantee, and adaptive (auto claw power). Counters can reset on the strong play or only when a prize is detected.
 - **Sound:** all synthesised with WebAudio: genre music per machine (arcade chiptune, kawaii J-pop, carnival calliope, C-pop, Euro-dance, Vegas lounge, 8-bit gacha, ragtime, dark synthwave; original melodies generated from style rules), voltage-dependent coil hum, motors, chute, arcade ambience, optional announcer; positional in VR.
 - **Placement:** alone, or flush against neighbouring cabinets on the left, right or both sides, which limits how far you can lean and clutters the side view.
-- **Machines:** nine presets, from an honest crane to "The Shark", plus a service-menu Tune tab for every knob.
+- **Cabinet formats:** standard crane; mini crane bank (small claw, stacked two high); jumbo crane (giant claw, big but light prizes); UFO bridge (*hashiwatashi*: a box on two bars over a pit, won by nudging, not lifting). Each has its own cabinet size, hole layout and claw scale.
+- **Prize categories:** plush; keychains (plush on a ball chain and split ring, acrylic charms, rubber ducks); balls and capsules (2-inch and large gacha capsules, bouncy balls, puffer balls, vinyl balls); packs and boxes (trading-card booster packs, blind boxes, boxed figures, the bridge box); lifestyle (candy bags, water bottles). Sizes S to J. Prize art and brands are invented, drawn procedurally in three.js.
+- **Machines:** thirteen presets, from an honest crane to "The Shark", including Mini Bank, Card Pack Crane, Jumbo Crane and UFO Bridge, plus a service-menu Tune tab for every knob (cabinet format, claw size, coil strength, prize mix).
 - **Odds lab:** a Monte Carlo of the current payout logic. It plots the hazard curve, the gaps between strong plays, and the cost per prize when you wait k plays before stepping in.
 - **Explainer:** how the boards decide, with links to the operator manuals.
 

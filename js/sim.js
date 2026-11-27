@@ -4,14 +4,43 @@
 // that voltage: exactly the lever real boards have.
 import { PRIZES, SIZES } from './specs.js';
 
-export const CAB = { W: 0.80, D: 0.66, TOP: 0.86, FLOOR: 0 };
+// Cabinet formats (interior metres). Real references: mini cranes ~18-24" wide with a ~3" claw
+// (often 4-player banks on two levels); standard 28-32" with a medium 3-prong; jumbo/mega
+// cranes for 10-12 cm capsules, puffer balls and jumbo plush; Japanese UFO "bridge"
+// (hashiwatashi) machines where a box rests on two parallel bars over a pit.
+export const FORMATS = {
+  standard: { label: 'Standard crane', W: 0.80, D: 0.66, TOP: 0.86, hole: 0.26 },
+  mini: { label: 'Mini crane', W: 0.46, D: 0.40, TOP: 0.52, hole: 0.15 },
+  jumbo: { label: 'Jumbo crane', W: 1.30, D: 1.10, TOP: 1.45, hole: 0.48 },
+  ufo: { label: 'UFO catcher bridge', W: 0.80, D: 0.70, TOP: 0.90, bridge: { zc: -0.1, gap: 0.178, barR: 0.012, hx: 0.26, hz: 0.22 } },
+};
+export const CAB = { W: 0.80, D: 0.66, TOP: 0.86, FLOOR: 0, format: 'standard', bridge: null };
 export const CHUTE = { x0: -0.40, x1: -0.14, z0: 0.07, z1: 0.33 };
-export const HOME = { x: (CHUTE.x0 + CHUTE.x1) / 2, z: (CHUTE.z0 + CHUTE.z1) / 2 };
+// every opening in the floor: [CHUTE] normally; a bridge machine has the pit AND a corner chute
+export const HOLES = [CHUTE];
+const inHole = (x, z, R = 0) => HOLES.some(H => x + R > H.x0 - 0.01 && x - R < H.x1 + 0.01 && z + R > H.z0 - 0.01 && z - R < H.z1 + 0.01);
+export const HOME = { x: -0.27, z: 0.20 };
+export function applyFormat(name) {
+  const f = FORMATS[name] || FORMATS.standard;
+  Object.assign(CAB, { W: f.W, D: f.D, TOP: f.TOP, format: FORMATS[name] ? name : 'standard', bridge: f.bridge || null });
+  if (f.bridge) { // the "chute" is the pit under the bars, in the middle of the playfield
+    const b = f.bridge; Object.assign(CHUTE, { x0: -b.hx, x1: b.hx, z0: b.zc - b.hz, z1: b.zc + b.hz });
+    // ...plus the ordinary corner chute at home, for the rare box that gets lifted clean off
+    const c = 0.22; CAB.corner = { x0: -f.W / 2, x1: -f.W / 2 + c, z0: f.D / 2 - c, z1: f.D / 2 };
+    Object.assign(HOME, { x: -f.W / 2 + c / 2, z: f.D / 2 - c / 2 });
+    HOLES.length = 0; HOLES.push(CHUTE, CAB.corner);
+  } else {
+    CAB.corner = null; HOLES.length = 0; HOLES.push(CHUTE);
+    Object.assign(CHUTE, { x0: -f.W / 2, x1: -f.W / 2 + f.hole, z0: f.D / 2 - f.hole, z1: f.D / 2 });
+    Object.assign(HOME, { x: (CHUTE.x0 + CHUTE.x1) / 2, z: (CHUTE.z0 + CHUTE.z1) / 2 });
+  }
+  return CAB;
+}
 const G_STATIC = 1, G_PLUSH = 2, G_CLAW = 4, G_QUERY = 8, G_BED = 16;
 const FUR = 0.016; // depth of the fur/foam bed the prong tips can dig into
 const grp = (member, filter) => ((member & 0xffff) << 16) | (filter & 0xffff);
-const HEAD_HALF = 0.03, PIVOT_R = 0.026, PIVOT_Y = -0.034;
-const TROLLEY_Y = CAB.TOP + 0.04, ROPE_MIN = 0.04;
+let HEAD_HALF = 0.03, HEAD_R = 0.034, PIVOT_R = 0.026, PIVOT_Y = -0.034, TROLLEY_Y = 0.9, ROPE_MIN = 0.04;
+function clawScale(cs) { HEAD_HALF = 0.03 * cs; HEAD_R = 0.034 * cs; PIVOT_R = 0.026 * cs; PIVOT_Y = -0.034 * cs; ROPE_MIN = 0.04 * cs; TROLLEY_Y = CAB.TOP + 0.04 * cs; }
 const V_REF = 48;
 
 const v3 = (x = 0, y = 0, z = 0) => ({ x, y, z });
@@ -78,6 +107,8 @@ export class Sim {
     const R = this.R;
     if (this.world) this.world.free();
     this.m = m;
+    applyFormat(m.format || 'standard');
+    clawScale(m.clawScale ?? 1);
     this.world = new R.World(v3(0, -9.81, 0));
     this.world.timestep = this.dt;
     this.world.numSolverIterations = m.iters ?? 8;
@@ -98,39 +129,58 @@ export class Sim {
   _static(desc) { desc.setCollisionGroups(grp(G_STATIC, G_PLUSH | G_CLAW | G_QUERY)).setFriction(0.5); return this.world.createCollider(desc, this.ground); }
 
   _buildCabinet() {
-    const R = this.R, { W, D } = CAB, m = this.m;
+    const R = this.R, { W, D, TOP } = CAB, m = this.m;
     this.ground = this.world.createRigidBody(R.RigidBodyDesc.fixed());
-    const box = (cx, cy, cz, hx, hy, hz) => this._static(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(cx, cy, cz));
+    const box = (cx, cy, cz, hx, hy, hz) => { if (hx > 1e-4 && hy > 1e-4 && hz > 1e-4) this._static(R.ColliderDesc.cuboid(hx, hy, hz).setTranslation(cx, cy, cz)); };
     const T = 0.02;
-    // floor with the chute hole cut out of the front-left corner
-    const fx = CHUTE.x1, fz = CHUTE.z0;
     // fur bed: prizes rest on its surface (y = 0); prong tips can sink FUR into it before
     // hitting the firm base, which is what lets a claw scoop under a lying prize
-    const bed = (cx, cz, hx, hz) => {
+    const bed = (x0, x1, z0, z1) => {
+      if (x1 - x0 < 1e-3 || z1 - z0 < 1e-3) return;
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
       this.world.createCollider(R.ColliderDesc.cuboid(hx, T, hz).setTranslation(cx, -T, cz).setFriction(0.9)
         .setCollisionGroups(grp(G_BED, G_PLUSH | G_QUERY)), this.ground);
       this.world.createCollider(R.ColliderDesc.cuboid(hx, T, hz).setTranslation(cx, -T - FUR, cz).setFriction(0.35)
         .setCollisionGroups(grp(G_STATIC, G_CLAW)), this.ground);
     };
-    bed((fx + W / 2) / 2, 0, (W / 2 - fx) / 2, D / 2);
-    bed((-W / 2 + fx) / 2, (-D / 2 + fz) / 2, (fx + W / 2) / 2, (fz + D / 2) / 2);
-    this.floorFriction = 1.0;
-    // glass walls (extend below floor so the chute shaft is enclosed)
-    const WT = 0.1; // thick walls: nothing can sink through or get stuck inside
-    box(-W / 2 - WT, 0.3, 0, WT, 0.75, D / 2 + 2 * WT);
-    box(W / 2 + WT, 0.3, 0, WT, 0.75, D / 2 + 2 * WT);
-    box(0, 0.3, -D / 2 - WT, W / 2 + 2 * WT, 0.75, WT);
-    box(0, 0.3, D / 2 + WT, W / 2 + 2 * WT, 0.75, WT);
-    // chute lip (acrylic guard around the hole) — a classic physical difficulty knob
-    const lip = Math.max(0.01, m.chuteLip), t = 0.004;
-    box(CHUTE.x1 + t, lip / 2, (CHUTE.z0 + D / 2) / 2, t, lip / 2, (D / 2 - CHUTE.z0) / 2);
-    box((CHUTE.x0 + CHUTE.x1) / 2, lip / 2, CHUTE.z0 - t, (CHUTE.x1 - CHUTE.x0) / 2 + t, lip / 2, t);
-    // shaft walls below floor
-    box(CHUTE.x1 + t, -0.25, (CHUTE.z0 + D / 2) / 2, t, 0.23, (D / 2 - CHUTE.z0) / 2);
-    box((CHUTE.x0 + CHUTE.x1) / 2, -0.25, CHUTE.z0 - t, (CHUTE.x1 - CHUTE.x0) / 2 + t, 0.23, t);
-    box((CHUTE.x0 + CHUTE.x1) / 2, -0.5, (CHUTE.z0 + CHUTE.z1) / 2, 0.2, 0.01, 0.2);
+    // floor = cabinet rectangle minus the holes (corner chute, and the pit under a bridge):
+    // cut into a grid at every hole edge and keep the cells that aren't a hole
+    const xs = [...new Set([-W / 2, W / 2, ...HOLES.flatMap(h => [h.x0, h.x1])])].filter(x => x >= -W / 2 && x <= W / 2).sort((a, b) => a - b);
+    const zs = [...new Set([-D / 2, D / 2, ...HOLES.flatMap(h => [h.z0, h.z1])])].filter(z => z >= -D / 2 && z <= D / 2).sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i++) for (let j = 0; j + 1 < zs.length; j++) {
+      const cx = (xs[i] + xs[i + 1]) / 2, cz = (zs[j] + zs[j + 1]) / 2;
+      if (!HOLES.some(h => cx > h.x0 && cx < h.x1 && cz > h.z0 && cz < h.z1)) bed(xs[i], xs[i + 1], zs[j], zs[j + 1]);
+    }
+    // glass walls (thick: nothing can sink through or get stuck inside), tall enough for the format
+    const WT = 0.1, hy = (TOP + 0.6) / 2, cy = TOP + 0.15 - hy;
+    box(-W / 2 - WT, cy, 0, WT, hy, D / 2 + 2 * WT);
+    box(W / 2 + WT, cy, 0, WT, hy, D / 2 + 2 * WT);
+    box(0, cy, -D / 2 - WT, W / 2 + 2 * WT, hy, WT);
+    box(0, cy, D / 2 + WT, W / 2 + 2 * WT, hy, WT);
+    const t = 0.004;
+    for (const H of HOLES) {
+    const lip = H === CHUTE && CAB.bridge ? 0 : Math.max(0.01, m.chuteLip);
+    // hole walls: an acrylic lip above the floor on open sides, and a shaft below
+    const sides = [ // [cx, cz, hx, hz, open?]
+      [H.x0 - t, (H.z0 + H.z1) / 2, t, (H.z1 - H.z0) / 2, H.x0 > -W / 2 + 1e-3],
+      [H.x1 + t, (H.z0 + H.z1) / 2, t, (H.z1 - H.z0) / 2, H.x1 < W / 2 - 1e-3],
+      [(H.x0 + H.x1) / 2, H.z0 - t, (H.x1 - H.x0) / 2 + t, t, H.z0 > -D / 2 + 1e-3],
+      [(H.x0 + H.x1) / 2, H.z1 + t, (H.x1 - H.x0) / 2 + t, t, H.z1 < D / 2 - 1e-3],
+    ];
+    for (const [cx, cz, hx, hz, open] of sides) {
+      if (!open) continue;
+      if (lip > 0) box(cx, lip / 2, cz, hx, lip / 2, hz);
+      box(cx, -0.25, cz, hx, 0.23, hz);
+    }
+    box((H.x0 + H.x1) / 2, -0.5, (H.z0 + H.z1) / 2, (H.x1 - H.x0) / 2 + 0.05, 0.01, (H.z1 - H.z0) / 2 + 0.05);
+    }
+    // UFO bridge: two parallel bars across the pit, tops flush with the platform
+    if (CAB.bridge) {
+      const b = CAB.bridge, rot = quatAxisAngle(v3(0, 0, 1), Math.PI / 2);
+      for (const sz of [-1, 1]) this._static(R.ColliderDesc.capsule(b.hx, b.barR).setTranslation(0, -b.barR, b.zc + sz * b.gap / 2).setRotation(rot)).setFriction(0.35);
+    }
     // optional display shelf at the back (prizes on it are mostly for show)
-    if (m.shelf) box(0.05, 0.16, -D / 2 + 0.06, 0.28, 0.006, 0.06);
+    if (m.shelf) box(0.05 * W / 0.8, 0.16 * TOP / 0.86, -D / 2 + 0.06, 0.28 * W / 0.8, 0.006, 0.06);
   }
 
   _buildClaw() {
@@ -142,14 +192,14 @@ export class Sim {
     this.rope = ROPE_MIN;
     this.trolley = w.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(this.gpos.x, TROLLEY_Y, this.gpos.z));
     this.head = w.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(this.gpos.x, TROLLEY_Y - ROPE_MIN, this.gpos.z).setLinearDamping(1.5).setAngularDamping(5));
-    w.createCollider(R.ColliderDesc.cylinder(HEAD_HALF, 0.034).setDensity(m.headMass / (Math.PI * 0.034 ** 2 * 2 * HEAD_HALF)).setCollisionGroups(grp(G_CLAW, G_STATIC | G_PLUSH)).setFriction(0.5), this.head);
+    w.createCollider(R.ColliderDesc.cylinder(HEAD_HALF, HEAD_R).setDensity(m.headMass / (Math.PI * HEAD_R ** 2 * 2 * HEAD_HALF)).setCollisionGroups(grp(G_CLAW, G_STATIC | G_PLUSH)).setFriction(0.5), this.head);
     const sj = R.JointData.prismatic(v3(0, 0, 0), v3(0, 0, 0), v3(0, -1, 0));
     sj.limitsEnabled = true; sj.limits = [ROPE_MIN - 0.02, ROPE_MIN];
     this.string = w.createImpulseJoint(sj, this.trolley, this.head, true);
     this.string.setLimits(-0.05, ROPE_MIN);
     const N = m.prongs, L = m.prongLen;
     this.prongs = [];
-    const off = N === 2 ? 0 : Math.PI / 2;
+    const off = (N === 2 ? 0 : Math.PI / 2) + (m.prongYaw ?? 0);
     // prong profile in (rho = outward, y) about the pivot, closed pose
     const prof = N === 2
       ? [[0, 0], [0.036 * L, -0.07 * L], [0.006 * L, -0.142 * L], [-0.016 * L, -0.142 * L]]
@@ -164,7 +214,7 @@ export class Sim {
         .setTranslation(h0.x + pivot.x, h0.y + pivot.y, h0.z + pivot.z)
         .setAngularDamping(m.prongDamp ?? 3).setLinearDamping(0.5).setCcdEnabled(m.prongCcd ?? true));
       const P = prof.map(([r, y]) => [r * rho.x, y, r * rho.z]);
-      const rad = N === 2 ? 0.0055 : 0.0048;
+      const rad = (N === 2 ? 0.0055 : 0.0048) * (m.clawScale ?? 1);
       const cg = grp(G_CLAW, G_STATIC | G_PLUSH);
       const fin = (d) => w.createCollider(d.setDensity(m.prongDensity ?? 2600).setFriction(m.prongGrip ?? 1.2).setFrictionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(cg), body);
       const cols = [];
@@ -176,17 +226,19 @@ export class Sim {
       } else { mk(P[1], P[2]); mk(P[2], P[3]); } // round wire
       if (N === 2) { // wide fork foot on two-prong claws
         const tp = P[2], s = 0.024 * L;
-        mk([tp[0] - axis.x * s, tp[1], tp[2] - axis.z * s], [tp[0] + axis.x * s, tp[1], tp[2] + axis.z * s]);
+        if (m.tips !== 'pad') mk([tp[0] - axis.x * s, tp[1], tp[2] - axis.z * s], [tp[0] + axis.x * s, tp[1], tp[2] + axis.z * s]);
       }
       // closed limit: the angle at which the tips just meet on the centre line (they don't cross)
       const [tr, ty] = prof[2];
       let close = 0;
       for (let th = 0.3; th >= -0.6; th -= 0.002) { if (PIVOT_R + tr * Math.cos(th) - ty * Math.sin(th) <= 0.005) { close = th; break; } }
       const joint = w.createImpulseJoint(R.JointData.revolute(pivot, v3(0, 0, 0), axis), this.head, body, true);
-      joint.setLimits(close, m.openAngle);
-      this.prongs.push({ body, joint, axis, pivot, ph, prof: P, rad, cols });
+      this.restAngle = Math.min(m.openAngle, 0.35);
+      joint.setLimits(close, this.restAngle);
+      this.prongs.push({ body, joint, axis, pivot, ph, prof: P, rad, cols, close });
     }
-    this._setProngAngle(m.openAngle);
+    this._setProngAngle(this.restAngle);
+    this._openFull = false;
   }
 
   teleportGantry(x, z) { // test/debug helper
@@ -194,7 +246,7 @@ export class Sim {
     this.trolley.setTranslation(v3(x, TROLLEY_Y, z), true);
     const h = this.head.translation();
     this.head.setTranslation(v3(x, h.y, z), true);
-    this._setProngAngle(this.m.openAngle);
+    this._setProngAngle(this.restAngle);
   }
 
   headPos() { return this.head.translation(); }
@@ -232,9 +284,21 @@ export class Sim {
       if (p.k === 'ell') d = ellipsoidDesc(R, p.c.map(v => v * s), p.r.map(v => v * s));
       else if (p.k === 'sph') d = R.ColliderDesc.ball(p.r * s).setTranslation(p.c[0] * s, p.c[1] * s, p.c[2] * s);
       else if (p.k === 'cap') d = capsuleDesc(R, p.a.map(v => v * s), p.b.map(v => v * s), p.r * s);
-      else if (p.k === 'box') d = R.ColliderDesc.roundCuboid(p.h[0] * s - 0.003, p.h[1] * s - 0.003, p.h[2] * s - 0.003, 0.003).setTranslation(p.c[0] * s, p.c[1] * s, p.c[2] * s);
+      else if (p.k === 'box') { const rr = Math.min(0.003, ...p.h.map(v => v * s * 0.45)); d = R.ColliderDesc.roundCuboid(p.h[0] * s - rr, p.h[1] * s - rr, p.h[2] * s - rr, rr).setTranslation(p.c[0] * s, p.c[1] * s, p.c[2] * s); }
+      else if (p.k === 'cyl') d = R.ColliderDesc.roundCylinder(p.hh * s - 0.002, p.r * s - 0.002, 0.002).setTranslation(p.c[0] * s, p.c[1] * s, p.c[2] * s);
+      else if (p.k === 'ring') { // torus as a loop of thin capsules — hookable
+        const n = 8, Rr = p.R * s, rr = Math.max(0.0018, p.r * s);
+        for (let i = 0; i < n; i++) {
+          const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+          const pt = (a) => p.n === 'y' ? [p.c[0] * s + Rr * Math.cos(a), p.c[1] * s, p.c[2] * s + Rr * Math.sin(a)] : [p.c[0] * s + Rr * Math.cos(a), p.c[1] * s + Rr * Math.sin(a), p.c[2] * s];
+          const dd = capsuleDesc(R, pt(a0), pt(a1), rr);
+          dd.setDensity(7800).setFriction(0.4).setRestitution(0.1).setCollisionGroups(g);
+          this.world.createCollider(dd, body);
+        }
+        continue;
+      }
       if (!d) continue;
-      d.setDensity(spec.density).setFriction(fr).setRestitution(spec.fabric === 'plastic' ? 0.25 : 0.02).setCollisionGroups(g);
+      d.setDensity(spec.fabric === "plush" && s > 1 ? spec.density * s ** -0.9 : spec.density).setFriction(fr).setRestitution(spec.restitution ?? (spec.fabric === 'plastic' ? 0.25 : 0.02)).setCollisionGroups(g);
       this.world.createCollider(d, body);
     }
     const cols = [];
@@ -251,6 +315,13 @@ export class Sim {
     const count = Math.round(pr.count * (pr.packing === 'tight' ? 1.35 : 1));
     const { W, D } = CAB;
     const placed = [];
+    if (CAB.bridge) { // one box across the bars, long side spanning the gap
+      const type = types[0], spec = PRIZES[type];
+      const yaw = (Math.random() - 0.5) * 0.15, rot = quatAxisAngle(v3(0, 1, 0), yaw);
+      this._makePrize(type, s, v3((Math.random() - 0.5) * 0.04, 0.002, CAB.bridge.zc), rot, spec.palettes[Math.floor(Math.random() * spec.palettes.length)]);
+      if (settle) for (let k = 0; k < 360; k++) this.world.step();
+      return;
+    }
     for (let i = 0; i < count; i++) {
       const type = types[i % types.length];
       const spec = PRIZES[type];
@@ -266,7 +337,7 @@ export class Sim {
       let best = null;
       for (let tries = 0; tries < 40; tries++) {
         const x = (Math.random() - 0.5) * (W - 2 * R - 0.01), z = (Math.random() - 0.5) * (D - 2 * R - 0.01);
-        if (x - R < CHUTE.x1 + 0.01 && z + R > CHUTE.z0 - 0.01) continue; // keep off the chute
+        if (inHole(x, z, R)) continue; // keep off the chute / pit
         let yc = R + 0.004;
         for (const q of placed) { const d = Math.hypot(x - q.x, z - q.z); if (d < R + q.R) yc = Math.max(yc, q.yc + Math.sqrt((R + q.R) ** 2 - d * d) + 0.004); }
         if (!best || yc < best.yc) best = { x, z, yc };
@@ -284,28 +355,41 @@ export class Sim {
     if (!settle) return;
     const tight = pr.packing === 'tight';
     this.world.gravity = v3(0, tight ? -40 : -9.81, 0);
-    for (let k = 0; k < 900; k++) this.world.step();
+    this._settle(900);
     this.world.gravity = v3(0, -9.81, 0);
-    for (let k = 0; k < 300; k++) this.world.step();
+    this._settle(300);
     // anything that rolled into the chute during settling is put back on top
     for (const p of this.plush) {
       const t = p.body.translation();
-      if (t.y < 0.0 || t.y > 0.42 || (t.x < CHUTE.x1 && t.z > CHUTE.z0)) {
-        p.body.setTranslation(v3(0.05 + Math.random() * 0.25, 0.32, -0.15 + Math.random() * 0.2), true);
+      if (t.y < 0.0 || t.y > 0.42 * CAB.TOP / 0.86 + 0.1 || inHole(t.x, t.z)) {
+        p.body.setTranslation(v3(CAB.W * (0.06 + Math.random() * 0.3), 0.37 * CAB.TOP / 0.86, CAB.D * (-0.22 + Math.random() * 0.3)), true);
         p.body.setLinvel(v3(), true);
       }
     }
-    for (let k = 0; k < 240; k++) this.world.step();
+    this._settle(240);
     for (let round = 0; round < 3; round++) {
       const bad = this.plush.filter(p => this._wallPen(p) < -0.002);
       if (!bad.length) break;
       for (const p of bad) {
-        p.body.setTranslation(v3((Math.random() - 0.5) * 0.3, 0.42 + Math.random() * 0.1, (Math.random() - 0.5) * 0.25), true);
+        p.body.setTranslation(v3(CAB.W * (0.08 + Math.random() * 0.3), CAB.TOP * 0.5, CAB.D * (Math.random() - 0.5) * 0.4), true);
         p.body.setLinvel(v3(), true); p.body.setAngvel(v3(), true);
       }
-      for (let k = 0; k < 360; k++) this.world.step();
+      this._settle(360);
     }
     if (tight) for (const p of this.plush) p.body.sleep();
+  }
+
+  // step until the pile is still (or the step budget runs out)
+  _settle(maxSteps) {
+    for (let k = 0; k < maxSteps; k++) {
+      this.world.step();
+      if (k > 90 && k % 30 === 0) {
+        let vmax = 0;
+        for (const p of this.plush) { if (!p.alive) continue; const v = p.body.linvel(); vmax = Math.max(vmax, Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z)); }
+        if (vmax < 0.01) return k;
+      }
+    }
+    return maxSteps;
   }
 
   // deepest penetration of a prize into the cabinet's fixed geometry (negative = inside)
@@ -346,7 +430,8 @@ export class Sim {
     const ax = Math.max(-a * dt, Math.min(a * dt, tvx - this.gv.x));
     const az = Math.max(-a * dt, Math.min(a * dt, tvz - this.gv.z));
     this.gv.x += ax; this.gv.z += az;
-    const lim = { x0: -CAB.W / 2 + 0.07, x1: CAB.W / 2 - 0.07, z0: -CAB.D / 2 + 0.07, z1: CAB.D / 2 - 0.07 };
+    const mg = 0.03 + 0.04 * (this.m.clawScale ?? 1);
+    const lim = { x0: -CAB.W / 2 + mg, x1: CAB.W / 2 - mg, z0: -CAB.D / 2 + mg, z1: CAB.D / 2 - mg };
     this.gpos.x = Math.max(lim.x0, Math.min(lim.x1, this.gpos.x + this.gv.x * dt));
     this.gpos.z = Math.max(lim.z0, Math.min(lim.z1, this.gpos.z + this.gv.z * dt));
     if (this.gpos.x === lim.x0 || this.gpos.x === lim.x1) this.gv.x = 0;
@@ -388,7 +473,9 @@ export class Sim {
         this.rope = Math.min(m.dropLimit, this.rope + 0.24 * dt);
         // slack string = the claw is resting on something (head, or prong tips)
         const slack = this.rope - this.depth();
-        if (this.t > 0.2 && slack > 0.008) { this.rope = this.depth() + 0.004; this._go('close'); }
+        // must stay slack and stopped: prongs slamming their open stop can bounce the head
+        this.slackT = slack > 0.008 * (m.clawScale ?? 1) && this.head.linvel().y > -0.04 ? (this.slackT || 0) + dt : 0;
+        if (this.t > 0.2 && this.slackT > 0.08) { this.slackT = 0; this.rope = this.depth() + 0.004; this._go('close'); }
         else if (this.rope >= m.dropLimit && this.t > 0.3) this._go('close');
         break;
       }
@@ -416,7 +503,13 @@ export class Sim {
     }
     this.volt = coil;
     // coil torque (closing) or return spring (opening)
-    const T = coil > 0 ? -this._coilTorque(coil) : m.springTorque;
+    // prongs hang mostly closed at rest; they only open fully to drop and to release
+    const wantFull = this.phase === 'drop' || this.phase === 'release' || this.phase === 'settle';
+    if (wantFull !== this._openFull) { this._openFull = wantFull; for (const p of this.prongs) p.joint.setLimits(p.close, wantFull ? m.openAngle : Math.max(this.restAngle, Math.min(m.openAngle, this.prongAngle(p)))); }
+    if (!wantFull && coil > 0) for (const p of this.prongs) p.joint.setLimits(p.close, m.openAngle); // closed by the coil: limit irrelevant
+    // the opening spring scales with prong weight x lever (bigger claws need stronger springs)
+    const cs = m.clawScale ?? 1, spring = m.springTorque * cs * cs * (m.prongLen / 1.45) ** 2;
+    const T = coil > 0 ? -this._coilTorque(coil) : spring;
     // prongs share one plunger/linkage: pry one open and the others follow
     let mean = 0, wmean = 0;
     const ang = this.prongs.map(p => this.prongAngle(p));
@@ -470,7 +563,8 @@ export class Sim {
     const h = this.head.translation(), c = p.body.worldCom();
     if (c.y > h.y) return { ok: false, press };
     let ring = 0;
-    for (const pr of this.prongs) { const t = this.tipWorld(pr, 2); ring += Math.hypot(t.x - h.x, t.z - h.z); }
+    // the ring the prongs enclose: each prong's widest point (tips, or elbows once tips curl under)
+    for (const pr of this.prongs) { let r = 0; for (let k = 0; k < pr.prof.length; k++) { const t = this.tipWorld(pr, k); r = Math.max(r, Math.hypot(t.x - h.x, t.z - h.z)); } ring += r; }
     ring /= this.prongs.length;
     const dc = Math.hypot(c.x - h.x, c.z - h.z);
     if (dc < Math.max(0.02, 0.8 * ring)) return { ok: true, press, ring, dc };
@@ -505,7 +599,7 @@ export class Sim {
         for (const p of this.plush) {
           if (!p.alive) continue;
           const t = p.body.translation();
-          if (Math.hypot(t.x - h.x, t.z - h.z) > 0.25 || t.y > h.y) continue;
+          if (Math.hypot(t.x - h.x, t.z - h.z) > 0.25 * (this.m.clawScale ?? 1) || t.y > h.y) continue;
           const q = this._pinch(p);
           if (!q.ok) continue;
           const imp = q.press.reduce((a, r) => a + r.imp, 0);
@@ -581,6 +675,12 @@ export class Sim {
 
   restock() { // top the machine back up without resetting the payout ledger
     const alive = this.plush.filter(p => p.alive).length;
+    if (CAB.bridge) {
+      if (alive) return;
+      const type = this.m.prize.types[0], spec = PRIZES[type];
+      const pz = this._makePrize(type, SIZES[this.m.prize.size] || 1, v3(0, 0.002, CAB.bridge.zc), quatAxisAngle(v3(0, 1, 0), (Math.random() - 0.5) * 0.15), spec.palettes[Math.floor(Math.random() * spec.palettes.length)]);
+      this._emit('spawn', pz); return;
+    }
     const want = this.m.prize.count;
     const types = this.m.prize.types, s = SIZES[this.m.prize.size] || 1;
     for (let i = alive; i < want; i++) {
@@ -588,7 +688,7 @@ export class Sim {
       const { c0, R } = boundSphere(spec, s), rot = quatAxisAngle(v3(0, 1, 0), Math.random() * 6.28), cw = rotv(rot, c0, v3());
       const x = Math.max(CHUTE.x1 + R + 0.01, Math.min(CAB.W / 2 - R - 0.01, (Math.random() - 0.3) * (CAB.W - 2 * R)));
       const z = (Math.random() - 0.5) * (CAB.D - 2 * R - 0.02);
-      const pz = this._makePrize(type, s, v3(x - cw.x, 0.42 + (i - alive) * 2.1 * R - cw.y, z - cw.z), rot, spec.palettes[i % spec.palettes.length]);
+      const pz = this._makePrize(type, s, v3(x - cw.x, 0.42 * CAB.TOP / 0.86 + (i - alive) * 2.1 * R - cw.y, z - cw.z), rot, spec.palettes[i % spec.palettes.length]);
       this._emit('spawn', pz);
     }
   }
@@ -601,6 +701,8 @@ function boundSphere(spec, s) {
     else if (p.k === 'sph') pts.push([p.c, p.r]);
     else if (p.k === 'cap') { pts.push([p.a, p.r]); pts.push([p.b, p.r]); }
     else if (p.k === 'box') pts.push([p.c, Math.hypot(...p.h)]);
+    else if (p.k === 'cyl') pts.push([p.c, Math.hypot(p.r, p.hh)]);
+    else if (p.k === 'ring') pts.push([p.c, p.R + p.r]);
   }
   const c = [0, 1, 2].map(i => pts.reduce((a, [q]) => a + q[i], 0) / pts.length);
   let R = 0; for (const [q, r] of pts) R = Math.max(R, Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]) + r);

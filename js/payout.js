@@ -70,6 +70,32 @@ export const PRESETS = [
     m: mk({ music: 'ragtime', controls: 'oneshot', pickupV: 42, carryV: 30, payout: { mode: 'fair' }, timer: 20 }),
   },
   {
+    id: 'minibank', name: 'Mini Bank', tag: 'Mini crane · keychains & ducks',
+    blurb: 'A 4-player mini crane: a small cabinet, a 3-inch claw, and the classic mini stock of plush keychains, rubber ducks, bouncy balls and 2-inch capsules. Hook the keychain rings. Try it with neighbours and an upper level (placement: middle of a row).',
+    m: mk({ music: 'kawaii', format: 'mini', clawScale: 0.55, prongLen: 0.82, openAngle: 0.95, torque48: 0.0045, headMass: 0.05, gripMu: 1.8, pickupV: 36, carryV: 14, strongV: 48,
+      dropLimit: 0.5, gantrySpeed: 0.12, chuteLip: 0.025, timer: 25,
+      prize: { types: ['keychain', 'rubberduck', 'bouncy', 'minicap', 'charm'], size: 'M', count: 26, packing: 'loose' }, payout: { mode: 'deck', N: 8, playCost: 0.5, prizeCost: 0.6 } }),
+  },
+  {
+    id: 'cards', name: 'Card Pack Crane', tag: 'TCG packs & blind boxes',
+    blurb: 'Booster packs lying flat on the bed, with blind boxes mixed in. Foil is slippery and packs are thin, so the prongs slide off unless they get under an edge. This trend is everywhere now.',
+    m: mk({ music: 'eurodance', pickupV: 40, carryV: 18, strongV: 48, chuteLip: 0.03,
+      prize: { types: ['tcgpack', 'tcgpack', 'blindbox'], size: 'M', count: 22, packing: 'loose' }, payout: { mode: 'profit', playCost: 2, prizeCost: 5, payoutPct: 30 } }),
+  },
+  {
+    id: 'jumbo', name: 'Jumbo Crane', tag: 'Giant claw · jumbo plush & balls',
+    blurb: 'A mega cabinet with a giant claw for jumbo plush, puffer balls and air-filled vinyl balls. Big prizes are light for their size, but they swing, and a lopsided grab rolls them out.',
+    m: mk({ music: 'carnival', format: 'jumbo', clawScale: 2.4, prongLen: 3.1, openAngle: 1.0, torque48: 6, headMass: 1.6, closeTime: 1.3, holdTime: 0.8, gripMu: 2.6, pickupV: 42, carryV: 20, strongV: 48,
+      dropLimit: 1.42, gantrySpeed: 0.3, gantryAccel: 1.2, chuteLip: 0.06, timer: 35,
+      prize: { types: ['bear', 'bunny', 'puffer', 'vinylball'], size: 'XL', count: 9, packing: 'loose' }, payout: { mode: 'everyN', N: 12, playCost: 5, prizeCost: 15 } }),
+  },
+  {
+    id: 'ufo', name: 'UFO Bridge', tag: 'Japanese hashiwatashi · box on bars',
+    blurb: 'A figure box resting on two parallel bars over a pit. The weak 2-arm claw can\'t lift it, it can only nudge, tilt and twist it. Turn it or stand it on end so it slips between the bars.',
+    m: mk({ music: 'gacha', format: 'ufo', prongs: 2, tips: 'pad', prongYaw: Math.PI / 2, prongLen: 1.22, openAngle: 0.9, torque48: 0.3, gripMu: 1.8, pickupV: 30, carryV: 22, strongV: 30,
+      dropLimit: 0.84, timer: 30, prize: { types: ['figbox'], size: 'M', count: 1, packing: 'loose' }, payout: { mode: 'fair', playCost: 1 } }),
+  },
+  {
     id: 'shark', name: 'The Shark', tag: 'Everything rigged',
     blurb: 'Every knob turned against you: tight-packed oversized plush, slippery fabric, high chute guard, short drop limit, jerky gantry, weak carry and a 15% profit setting.',
     m: mk({ music: 'darkwave', pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.6, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,

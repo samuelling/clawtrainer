@@ -1,8 +1,8 @@
 import R from 'rapier';
-import { Sim } from './sim.js';
+import { Sim, FORMATS } from './sim.js';
 import { Renderer, VIEWS } from './render.js';
 import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
-import { PRIZES, PRIZE_KEYS, SIZES } from './specs.js';
+import { PRIZES, PRIZE_KEYS, SIZES, CATEGORIES } from './specs.js';
 import { Sound, STYLES } from './audio.js';
 
 {
@@ -25,7 +25,7 @@ function audio() { snd.unlock(); }
 function loadMachine(m, meta) {
   cur = JSON.parse(JSON.stringify(m)); preset = meta;
   sim.build(cur);
-  ren.setCabinet(cur); ren.buildClaw(sim); ren.clearPlush();
+  ren.buildClaw(sim); ren.setCabinet(cur); ren.setNeighbors(place); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
   eng = new Engine(cur.payout);
   snd.setStyle(cur.music || 'arcade');
@@ -257,18 +257,26 @@ function buildTune() {
     + sel('resetOn', 'Counter resets when', [['strong', 'a strong play is given'], ['prize', 'a prize is detected']], P.resetOn);
   $('tuneVolt').innerHTML = rng('pickupV', 'Pickup (grab)', 5, 48, 1, cur.pickupV, 'V') + rng('carryV', 'Carry', 5, 48, 1, cur.carryV, 'V')
     + rng('strongV', 'Strong / bonus', 5, 48, 1, cur.strongV, 'V') + rng('holdTime', 'Strength time', 0, 3, 0.1, cur.holdTime, 's');
-  $('tunePhys').innerHTML = sel('prongs', 'Claw', [[3, '3-prong'], [2, '2-prong']], cur.prongs)
-    + rng('openAngle', 'Claw opening', 0.6, 1.2, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 1.0, 1.8, 0.05, cur.prongLen, '×')
-    + rng('dropLimit', 'Drop-depth limit', 0.5, 0.8, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
+  $('tunePhys').innerHTML = sel('format', 'Cabinet', Object.entries(FORMATS).map(([k, v]) => [k, v.label]), cur.format || 'standard')
+    + rng('clawScale', 'Claw size', 0.5, 2.6, 0.05, cur.clawScale ?? 1, '×')
+    + sel('prongs', 'Claw', [[3, '3-prong'], [2, '2-prong']], cur.prongs) + sel('tips', 'Finger tips', [['', 'Hooked wire'], ['pad', 'Flat rubber pads']], cur.tips || '')
+    + rng('torque48', 'Coil strength at 48 V', 0.01, 8, 0.01, cur.torque48, ' N·m')
+    + rng('openAngle', 'Claw opening', 0.6, 1.2, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 0.7, 3.2, 0.05, cur.prongLen, '×')
+    + rng('dropLimit', 'Drop-depth limit', 0.3, 1.5, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
     + rng('gantryAccel', 'Gantry jerk', 0.5, 6, 0.1, cur.gantryAccel, ' m/s²') + rng('chuteLip', 'Chute guard', 0.01, 0.18, 0.01, cur.chuteLip, ' m')
     + rng('fabricGrip', 'Fabric grip', 0.3, 1.5, 0.05, cur.fabricGrip, '×') + rng('timer', 'Game timer', 5, 60, 1, cur.timer, 's')
     + sel('controls', 'Controls', [['joystick', 'Joystick'], ['oneshot', 'Two-button one-shot']], cur.controls)
     + sel('shelf', 'Display shelf', [['', 'none'], ['1', 'yes']], cur.shelf ? '1' : '')
     + sel('music', 'Cabinet music', Object.entries(STYLES).map(([k, v]) => [k, v.label]), cur.music || 'arcade');
-  $('tuneTypes').innerHTML = PRIZE_KEYS.map(k => `<label title="${esc(PRIZES[k].note)}"><input type="checkbox" value="${k}" ${cur.prize.types.includes(k) ? 'checked' : ''}> ${esc(PRIZES[k].label)}</label>`).join('');
-  $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, k]), cur.prize.size) + rng('count', 'How many', 4, 28, 1, cur.prize.count)
+  $('tuneTypes').innerHTML = CATEGORIES.map(c => `<div class="cat"><b>${esc(c)}</b>` + PRIZE_KEYS.filter(k => PRIZES[k].cat === c).map(k => `<label title="${esc(PRIZES[k].note)}"><input type="checkbox" value="${k}" ${cur.prize.types.includes(k) ? 'checked' : ''}> ${esc(PRIZES[k].label)}</label>`).join('') + '</div>').join('');
+  const SZ = { S: 'S (small)', M: 'M (standard)', L: 'L (large)', XL: 'XL (big)', J: 'J (jumbo)' };
+  $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, SZ[k] || k]), cur.prize.size) + rng('count', 'How many', 4, 28, 1, cur.prize.count)
     + sel('packing', 'Packing', [['loose', 'Loose'], ['tight', 'Tight-packed']], cur.prize.packing);
   document.querySelectorAll('#p-tune input[type=range]').forEach(i => i.addEventListener('input', () => { $('o-' + i.id.slice(2)).textContent = i.value + i.dataset.unit; }));
+  // picking a cabinet suggests a claw that fits it (you can still override)
+  const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.82, 0.0045, 0.5], jumbo: [2.4, 3.1, 6, 1.42], ufo: [1, 1.22, 0.3, 0.84] };
+  $('t-format').addEventListener('change', () => { const f = FIT[$('t-format').value]; if (!f) return;
+    for (const [id, val] of [['clawScale', f[0]], ['prongLen', f[1]], ['torque48', f[2]], ['dropLimit', f[3]]]) { $('t-' + id).value = val; $('t-' + id).dispatchEvent(new Event('input')); } });
   const mn = () => { $('modeNote').textContent = MODES[$('t-mode').value].short; };
   $('t-mode').addEventListener('change', mn); mn();
 }
@@ -277,7 +285,8 @@ function readTune() {
   const m = mk({});
   Object.assign(m, cur);
   m.payout = { ...cur.payout, mode: v('mode'), N: n('N'), guarantee: n('guarantee'), playCost: n('playCost'), prizeCost: n('prizeCost'), payoutPct: n('payoutPct'), resetOn: v('resetOn') };
-  for (const k of ['pickupV', 'carryV', 'strongV', 'holdTime', 'openAngle', 'prongLen', 'dropLimit', 'gantrySpeed', 'gantryAccel', 'chuteLip', 'fabricGrip', 'timer']) m[k] = n(k);
+  for (const k of ['pickupV', 'carryV', 'strongV', 'holdTime', 'openAngle', 'prongLen', 'dropLimit', 'gantrySpeed', 'gantryAccel', 'chuteLip', 'fabricGrip', 'timer', 'clawScale', 'torque48']) m[k] = n(k);
+  m.format = v('format'); m.tips = v('tips') || undefined; m.dropLimit = Math.min(m.dropLimit, FORMATS[m.format].TOP - 0.02);
   m.prongs = n('prongs'); m.controls = v('controls'); m.shelf = !!v('shelf'); m.music = v('music');
   const types = [...document.querySelectorAll('#tuneTypes input:checked')].map(i => i.value);
   m.prize = { types: types.length ? types : ['bear'], size: v('size'), count: n('count'), packing: v('packing') };
@@ -472,7 +481,7 @@ async function boot() {
       load: gi && gi.state === 'holding' ? gi.weight : 0, volt: sim.volt, timeLeft: sim.timeLeft ?? 99, phase: sim.phase, cam: ren.camera });
   };
   ren.renderer.setAnimationLoop(loop); // drives both normal frames and XR frames
-  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine };
+  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine, setPlace };
 }
 boot().catch(err => { const l = $('loading'); if (l) l.innerHTML = `<div>Couldn't start<small>${esc(err.message || err)}</small></div>`; console.error(err); });
 }

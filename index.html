@@ -97,6 +97,8 @@ select,input[type=number]{background:var(--bg);border:1px solid var(--line);bord
 .seg button.on{border-color:var(--teal);color:var(--teal)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips label{display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:14px}
+.chips .cat{display:flex;flex-wrap:wrap;gap:6px;width:100%;align-items:center}
+.chips .cat b{width:100%;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-top:6px}
 .btn{background:var(--pink);color:#fff;border:0;border-radius:12px;padding:11px 16px;font-weight:700;min-height:44px}
 .btn.ghost{background:none;border:1px solid var(--line);color:var(--ink)}
 .stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
@@ -284,6 +286,17 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
     <h3>5 · Is it gambling?</h3>
     <p>Most places classify cranes as amusement devices, not gambling machines, which is why payout settings don't have to be posted. Rules vary by state and country, and some require minimum claw strength or skill elements. This is general information, not legal advice.</p>
 
+    <h3>6 · Machine formats and what goes in them</h3>
+    <p>The claw is sized to the prize, and the cabinet to the claw. Operators match all three: a 3-inch claw for backpack plush and 2-inch capsules, a medium claw for 5–8 inch plush, a jumbo claw for 10–12 inch plush.</p>
+    <table class="stack"><thead><tr><th>Format</th><th>Typical stock</th><th>What it teaches</th></tr></thead><tbody>
+      <tr><td>Standard crane</td><td>7–12 inch plush, boxed figures, blind boxes, packs</td><td>Depth, grip points, payout cycles</td></tr>
+      <tr><td>Mini crane bank (stacked 2×2)</td><td>Keychain plush, rubber ducks, 2-inch capsules, bouncy balls, acrylic charms</td><td>Tiny claw, light prizes: aim and rings matter more than strength</td></tr>
+      <tr><td>Jumbo crane</td><td>Giant plush, puffer balls, air-filled vinyl balls, 10–12 cm capsules</td><td>Big but light prizes that swing and roll out of a lopsided grab</td></tr>
+      <tr><td>UFO bridge (<i>hashiwatashi</i>)</td><td>A figure box on two parallel bars over a pit</td><td>Not lifting: nudging, walking and tipping the box until it slips through</td></tr>
+    </tbody></table>
+    <p><b>Prize categories in the trainer:</b> plush (bear, bunny, duck, blob, long cat, star), keychains (plush on a ball chain and split ring, acrylic charms, rubber ducks), balls and capsules (2-inch and large gacha capsules, bouncy balls, puffer balls, vinyl balls), packs and boxes (trading-card booster packs, blind boxes, boxed figures, the bridge box) and lifestyle items (candy bags, water bottles). Every brand on them is invented.</p>
+    <p><b>Bridge technique.</b> The bar gap is set narrower than the box is long but wider than it is tall. So the box falls only if you stand it on end or turn it to lie along the bars. Grabbing the middle does nothing: the weak arms can't lift it. Push one end at a time and walk it across one bar; it wedges at an angle, and the next push sends it through.</p>
+
     <h3>Seeing depth</h3>
     <p>Depth is the axis players get wrong, because from the front the pile is flat. To get it right: walk around the cabinet (drag, or the side views), use <b>Enter VR</b> on a headset (Vision Pro, Quest) to stand at a life-size cabinet and lean or step to the side, or use <b>Stereo</b>. Side-by-side works in a phone VR viewer (turn on gyro look), cross-eyed works by crossing your eyes until the two images fuse, and red-cyan works with anaglyph glasses. In VR: stick or pinch-and-drag to move, trigger or a quick pinch to insert a coin and drop.</p>
 
@@ -296,6 +309,12 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
       <li><a href="https://manualshive.com/en/manual/elaut/big-one-3/2376320?page=11">Elaut Big One Xtreme II manual</a>: automatic mode adjusts claw power to stabilise payout.</li>
       <li><a href="https://www.betson.com/wp-content/uploads/2023/07/804MAN001-rA-Prize-Cube-6-Player-User-Manual.pdf">Betson Prize Cube manual</a>: profit rate, prize cost, game cost; Pay Til Win.</li>
       <li><a href="https://boingboing.net/2015/06/05/as-you-suspected-claw-machine.html">Boing Boing (2015)</a>: manual excerpt describing profit-based full-strength plays.</li>
+      <li><a href="https://www.candymachines.com/claw-machines/?rating=5">CandyMachines: claw machines</a>: claw sizes matched to prizes (3-inch claw for backpack plush and 2-inch capsules; jumbo claw for 10–12 inch plush).</li>
+      <li><a href="https://omahasportsandgames.com/products/seasons-wonder-claw-mini">Seasons Wonder Claw Mini</a> and <a href="https://www.betson.com/amusement-products/fun-zone-family-4-player-mini/">Betson Fun Zone 4 Player Mini</a>: four-player mini cranes stacked at two heights.</li>
+      <li><a href="https://www.betson.com/amusement-products/duck-duck-grab/">UNIS Duck Duck Grab</a>: compact crane stocked with rubber ducks, capsules and small collectibles.</li>
+      <li><a href="https://www.smartind.com/oversized-cranes/pid26/the-giant-carnival-package/">Smart Industries The Giant</a>: giant claw for 25–45 inch prizes; <a href="https://www.unistechnology.com/?p=20710">UNIS Mega Claw</a>: jumbo plush and 10–12 cm capsules; <a href="https://betson.com/?p=49072">Elaut Big-E</a>: walk-in giant crane.</li>
+      <li><a href="https://soranews24.com/2026/08/11/this-awesome-japanese-arcade-chain-has-crane-game-coaches-to-help-you-win-prizes/">SoraNews24 (2026)</a>: <i>hashiwatashi</i> bridge machines, moving the box until it falls between the bars.</li>
+      <li><a href="https://www.pocketgamer.com/culture/how-to-beat-ufo-catcher-crane-games-in-tokyo">Pocket Gamer</a>: UFO catcher arms are soft and rarely lift; <a href="https://tokyocheapo.com/entertainment/anime-and-gaming/crane-game-tips/">Tokyo Cheapo</a>: crane game tips.</li>
       <li><a href="https://www.gadgetreview.com/tiktoker-exposes-how-arcade-claw-machines-are-rigged">GadgetReview</a>: operator manuals with full-strength cycles of every 1 to every 50 plays.</li>
     </ol>
     <p class="cap">Physics: Rapier (rigid bodies, jointed claw on a slack string) with three.js rendering. Plush can't deform in a rigid-body engine, so fabric grip is modelled as friction-limited holding. Everything else, including contacts, cradling, swinging and chute bounces, is simulated.</p>
