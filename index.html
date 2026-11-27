@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClawTrainer</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23ff3ea5%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: arcade-floor confident, a little cheeky, honest about the odds.
+   IDEA: the page is the cabinet: neon-trimmed glass box on top, the operator's service menu below.
+   PICTURE: a live 3D claw machine you play, orbit and rig.
+   COLOUR and TYPE: night-purple floor, hot-pink neon, teal trim; Bungee signage over Atkinson Hyperlegible.
+   LAYOUT: stage first (sticky beside the menu on wide screens), tabs for machines, tuning, stats, lab, explainer. */
+:root{color-scheme:dark;--bg:#0d0716;--panel:#170d24;--panel2:#20132f;--line:#33214a;--ink:#f3eaff;--dim:#b7a6cf;--pink:#ff3ea5;--teal:#2ff3dc;--gold:#ffd23f;--red:#ff4d6d}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.sign{font-family:Bungee,Impact,sans-serif;font-weight:400;line-height:1.08;letter-spacing:.01em}
+a{color:var(--teal)}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+.bar{display:flex;align-items:center;gap:12px;padding:10px max(2vw,12px);border-bottom:1px solid var(--line);background:linear-gradient(90deg,#1b0c2a,#0d0716)}
+.bar h1{font-size:22px;margin:0;color:#ffd1ec;text-shadow:0 0 12px var(--pink)}
+.bar .mach{margin-left:auto;font-size:14px;color:var(--dim);text-align:right}
+.bar .mach b{color:var(--ink);display:block;font-size:15px}
+main{display:grid;grid-template-columns:minmax(0,1fr)}
+@media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 430px}.stage{position:sticky;top:0;height:calc(100vh - 54px)!important}.side{height:calc(100vh - 54px);overflow:auto;border-left:1px solid var(--line)}}
+.stage{position:relative;height:min(74vh,760px);min-height:420px;background:#0d0716;touch-action:none;user-select:none;-webkit-user-select:none}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud{position:absolute;pointer-events:none;font-size:14px}
+.hud *{pointer-events:auto}
+.tl{left:12px;top:10px;max-width:min(330px,60%)}
+.chip{display:inline-flex;align-items:center;gap:8px;background:rgba(13,7,22,.72);border:1px solid var(--line);border-radius:999px;padding:5px 12px;backdrop-filter:blur(6px)}
+.phase{font-family:Bungee;font-size:13px;color:var(--teal)}
+.timer{font-variant-numeric:tabular-nums;color:var(--gold)}
+.tr{right:10px;top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+.views{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;max-width:260px}
+.views button{background:rgba(13,7,22,.75);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;min-height:36px}
+.views button.on{border-color:var(--teal);color:var(--teal)}
+.hint{font-size:12px;color:var(--dim);background:rgba(13,7,22,.6);padding:3px 8px;border-radius:8px}
+.hand{margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;display:none}
+.hand.on{display:block}
+.hand .row{display:flex;justify-content:space-between;gap:12px}
+.hand .row span:last-child{font-variant-numeric:tabular-nums;color:var(--gold)}
+.meter{height:10px;border-radius:6px;background:#2a1a3c;position:relative;overflow:hidden;margin:6px 0 2px}
+.meter i{position:absolute;inset:0 auto 0 0;background:var(--teal);border-radius:6px;transition:width .1s}
+.meter b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--red)}
+.ctrl{position:absolute;left:0;right:0;bottom:12px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 14px;pointer-events:none}
+.ctrl>*{pointer-events:auto}
+.pad{width:118px;height:118px;border-radius:50%;background:radial-gradient(circle at 50% 45%,rgba(255,255,255,.08),rgba(13,7,22,.75));border:2px solid rgba(47,243,220,.55);position:relative;touch-action:none}
+.pad .knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#cfc8dc 60%,#8a809c);box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.shot{display:none;gap:10px}
+.shot button{width:74px;height:74px;border-radius:18px;border:2px solid var(--teal);background:rgba(13,7,22,.78);font-size:26px}
+.mid{display:flex;flex-direction:column;align-items:center;gap:6px}
+.big{width:104px;height:104px;border-radius:50%;border:0;font-family:Bungee;font-size:15px;line-height:1.1;color:#fff;background:radial-gradient(circle at 40% 35%,#ff7a95,#ff2d55 55%,#a0102c);box-shadow:0 0 0 4px rgba(255,45,85,.25),0 0 28px rgba(255,45,85,.55)}
+.big.coin{background:radial-gradient(circle at 40% 35%,#ffe680,#ffb800 55%,#a06a00);box-shadow:0 0 0 4px rgba(255,210,63,.25),0 0 28px rgba(255,210,63,.45);color:#2a1700}
+.big:disabled{filter:grayscale(.8) brightness(.6)}
+.toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);background:rgba(13,7,22,.88);border:1px solid var(--pink);border-radius:14px;padding:10px 16px;max-width:min(440px,86%);text-align:center;font-size:15px;opacity:0;transition:opacity .3s;pointer-events:none}
+.toast.on{opacity:1}
+.toast h3{margin:0 0 4px;font-size:20px;color:#ffd1ec}
+.loading{position:absolute;inset:0;display:grid;place-items:center;background:#0d0716;z-index:5;font-family:Bungee;color:var(--pink);font-size:20px;text-align:center}
+.loading small{display:block;font:14px "Atkinson Hyperlegible";color:var(--dim);margin-top:8px}
+.side{background:var(--panel)}
+.tabs{display:flex;overflow-x:auto;gap:4px;padding:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:2}
+.tabs button{flex:none;background:none;border:1px solid transparent;border-radius:10px;padding:9px 12px;color:var(--dim);min-height:44px}
+.tabs button.on{border-color:var(--pink);color:var(--ink);background:var(--panel2)}
+.pane{display:none;padding:16px max(2vw,16px) 40px}
+.pane.on{display:block}
+.pane h2{font-size:24px;margin:6px 0 10px;color:#ffd1ec}
+.pane h3{font-size:17px;margin:22px 0 8px;color:var(--teal)}
+.pane p{margin:0 0 12px;max-width:68ch}
+.cards{display:grid;gap:10px}
+.card{text-align:left;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.card.on{border-color:var(--pink);box-shadow:0 0 0 1px var(--pink) inset}
+.card b{font-size:16px}
+.card .tag{font-size:12px;color:var(--teal);margin-left:6px}
+.card p{font-size:14px;color:var(--dim);margin:4px 0 0}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px 14px}
+label.f{display:flex;flex-direction:column;font-size:13px;color:var(--dim);gap:4px}
+label.f output{color:var(--gold);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--pink);height:28px}
+select,input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips label{display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:14px}
+.btn{background:var(--pink);color:#fff;border:0;border-radius:12px;padding:11px 16px;font-weight:700;min-height:44px}
+.btn.ghost{background:none;border:1px solid var(--line);color:var(--ink)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stat{background:var(--panel2);border-radius:12px;padding:10px}
+.stat b{display:block;font-family:Bungee;font-size:22px;color:var(--gold)}
+.stat span{font-size:12px;color:var(--dim)}
+.strip{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}
+.strip i{width:14px;height:22px;border-radius:3px;background:#2a1a3c;border:2px solid transparent}
+.strip i.s{border-color:var(--gold)}
+.strip i.l{background:#6b4a8c}
+.strip i.w{background:var(--teal)}
+.strip i.g{opacity:.45}
+.legend{font-size:12px;color:var(--dim);display:flex;gap:12px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:14px;border-radius:2px;vertical-align:-2px;margin-right:4px;background:#2a1a3c;border:2px solid transparent}
+.fig{position:relative;min-height:190px;margin:6px 0 4px;background:var(--bg);border-radius:12px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.cap{font-size:13px;color:var(--dim);margin-bottom:14px}
+table{border-collapse:collapse;width:100%;font-size:14px;margin:8px 0 14px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--teal);font-weight:700}
+.kbd{font-size:13px;color:var(--dim)}
+kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}
+.note{border-left:3px solid var(--gold);padding:6px 12px;background:var(--panel2);border-radius:0 10px 10px 0;font-size:14px;margin:10px 0 14px}
+ol.src{font-size:13px;color:var(--dim);padding-left:20px}
+@media(max-width:600px){.tr{left:auto;max-width:62%}.views{flex-wrap:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}.views button{flex:none}.tr .hint{display:none}#revealBtn{font-size:12px!important;padding:4px 10px}.pad{width:104px;height:104px}.big{width:92px;height:92px;font-size:13px}.views button{padding:6px 8px;font-size:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tl{max-width:56%}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--teal)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}</script>
+</head>
+<body>
+<header class="bar"><h1>ClawTrainer</h1><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
+<main>
+<section class="stage" id="stage">
+  <canvas id="gl"></canvas>
+  <div class="loading" id="loading"><div>Stocking the machine…<small>Loading physics and settling the prize pile</small></div></div>
+  <div class="hud tl">
+    <span class="chip"><span class="phase" id="phase">Insert coin</span><span class="timer" id="timer"></span></span>
+    <div class="hand" id="hand">
+      <div class="row"><span>Next play strong?</span><span id="hOdds">–</span></div>
+      <div class="row"><span>This play</span><span id="hThis">–</span></div>
+      <div class="row"><span>Plays since reset</span><span id="hSince">0</span></div>
+      <div class="row" id="hBankRow"><span>Prize bank</span><span id="hBank">–</span></div>
+      <div class="row"><span>Coil now</span><span id="hVolt">0 V</span></div>
+      <div style="margin-top:6px">Grip capacity vs load <span id="hGrip" style="color:var(--dim)"></span></div>
+      <div class="meter"><i id="gCap" style="width:0"></i><b id="gLoad" style="left:0"></b></div>
+    </div>
+  </div>
+  <div class="hud tr">
+    <div class="views" id="views"></div>
+    <span class="hint">Drag the scene to walk around the cabinet</span>
+    <button class="chip" id="revealBtn" style="font-size:13px">Show the machine's hand</button>
+  </div>
+  <div class="toast" id="toast"></div>
+  <div class="ctrl">
+    <div>
+      <div class="pad" id="pad"><div class="knob" id="knob"></div></div>
+      <div class="shot" id="shot"><button id="shotX" aria-label="Move right">▶</button><button id="shotZ" aria-label="Move back">▲</button></div>
+    </div>
+    <div class="mid"></div>
+    <button class="big coin" id="act">INSERT<br>$1</button>
+  </div>
+</section>
+
+<aside class="side">
+  <nav class="tabs" id="tabs">
+    <button data-t="machines" class="on">Machines</button>
+    <button data-t="tune">Tune</button>
+    <button data-t="stats">Stats</button>
+    <button data-t="lab">Odds lab</button>
+    <button data-t="how">How they work</button>
+  </nav>
+
+  <div class="pane on" id="p-machines">
+    <h2>Pick a machine</h2>
+    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · machine's hand <kbd>H</kbd></p>
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <div class="pane" id="p-tune">
+    <h2>Service menu</h2>
+    <p>These are the knobs an operator gets. Change anything, then restock. Restocking resets the stats.</p>
+    <h3>Payout logic</h3>
+    <div class="grid2" id="tunePay"></div>
+    <p class="cap" id="modeNote"></p>
+    <h3>Coil voltages</h3>
+    <div class="grid2" id="tuneVolt"></div>
+    <h3>Claw, motion and cabinet</h3>
+    <div class="grid2" id="tunePhys"></div>
+    <h3>Prizes</h3>
+    <div class="chips" id="tuneTypes"></div>
+    <div class="grid2" id="tunePrize" style="margin-top:10px"></div>
+    <p style="margin-top:16px"><button class="btn" id="apply">Apply and restock</button></p>
+  </div>
+
+  <div class="pane" id="p-stats">
+    <h2>Your session</h2>
+    <div class="stats" id="stats"></div>
+    <div class="legend"><span><i></i>weak play</span><span><i style="border-color:var(--gold)"></i>strong play</span><span><i style="background:#6b4a8c"></i>lifted, dropped</span><span><i style="background:var(--teal)"></i>won</span><span><i style="opacity:.45"></i>a stranger's play</span></div>
+    <div class="strip" id="strip"></div>
+    <h3>Watch before you pay</h3>
+    <p>The operator's advice was to watch for losing streaks. Let some strangers play this machine first. You'll see what a bystander sees: whether each grip looked strong, and whether it won. Then step in when you think the counter is ripe.</p>
+    <p><button class="btn ghost" id="crowd5">5 strangers play</button> <button class="btn ghost" id="crowd1">1 stranger plays</button></p>
+    <p class="cap" id="crowdNote"></p>
+  </div>
+
+  <div class="pane" id="p-lab">
+    <h2>Odds lab</h2>
+    <p>This runs thousands of plays of the current payout logic without physics. "Skill" is your chance of converting a strong grip, and "luck" is your chance of winning on a weak one.</p>
+    <div class="grid2" id="labIn"></div>
+    <p style="margin-top:12px"><button class="btn" id="runLab">Run 20,000 plays</button></p>
+    <div id="labOut"></div>
+  </div>
+
+  <div class="pane" id="p-how">
+    <h2>How claw machines decide</h2>
+    <p><b>The short version:</b> it's a lottery ticket you still have to cash. The board decides, at coin-in, how hard the claw may squeeze. Your aim decides whether that squeeze is enough. A strong grip with bad aim misses, and a weak grip with perfect aim usually drops.</p>
+
+    <h3>1 · The grip is a voltage</h3>
+    <p>The claw is closed by a coil (a solenoid pulling a plunger linked to all the prongs). Its pull rises steeply with current. Service menus expose it as voltages for each stage of the grab:</p>
+    <table class="stack"><thead><tr><th>Stage</th><th>Typical setting</th><th>What it does</th></tr></thead><tbody>
+      <tr><td>Pickup / grab</td><td>Highest voltage</td><td>Squeezes as the claw closes at the bottom.</td></tr>
+      <tr><td>Strength time</td><td>Fraction of a second</td><td>How long pickup power lasts once the claw starts rising.</td></tr>
+      <tr><td>Carry / "up"</td><td>Lowest voltage</td><td>Holds the prize on the way to the chute. Turned down, it gives the classic mid-air drop.</td></tr>
+      <tr><td>Strong / bonus</td><td>Full voltage</td><td>Payout logic swaps this in, from grab to drop-off, on the plays it chooses.</td></tr>
+    </tbody></table>
+    <p>Menus document all of these. One board lists a claw strength from 5 to 100V (default 40V), a strength-time setting (default 0.6 s), and even a separate strength for when the claw lets go. Another describes a grab voltage that is "usually the highest", a carry voltage "usually the lowest", and a default where every 10th play keeps full voltage all the way to the chute.</p>
+    <div class="note">In this simulator, coil torque scales with voltage squared, and the plush is held by fabric friction: capacity = μ × squeeze from the prongs in contact. The load is the prize's weight plus every jerk of the gantry. If load exceeds capacity, it slips. The "machine's hand" panel shows that meter live.</div>
+
+    <h3>2 · Who gets the strong play</h3>
+    <table class="stack"><thead><tr><th>Mode</th><th>How it decides</th><th>Where it's documented</th></tr></thead><tbody>
+      <tr><td>Every Nth</td><td>A counter. Play N is strong.</td><td>US board manual: "every 10 plays" default.</td></tr>
+      <tr><td>Profit accumulator</td><td>Enter coin value, prize cost and margin. The board computes when to send full strength.</td><td>Chinese board manual (via Boing Boing); Betson Prize Cube "profit rate / prize cost / game cost → X games 1 prize".</td></tr>
+      <tr><td>Adaptive</td><td>No discrete strong plays. Claw power is corrected during play to stabilise a payout %.</td><td>Elaut E-Claw / Big One "automatic mode"; payout limited to 20–50%.</td></tr>
+      <tr><td>Guarantee</td><td>Keep paying until a win is due.</td><td>Betson "Pay Til Win" option.</td></tr>
+      <tr><td>Win ratio</td><td>A single "win ratio" knob. Whether it's random or fixed is up to the board.</td><td>Sellers' control overviews list "Win Ratio: adjusts payout frequency".</td></tr>
+    </tbody></table>
+    <p>You can't see which mode a machine runs from outside. What you can see is the grip: strong plays close all the way and visibly squeeze the prize. Count plays since the last strong-looking grip, not since the last win.</p>
+    <p>The modes also behave differently. With a counter or a cycle, the chance of a strong grip climbs with every miss. With independent draws it stays flat, so "it's due" is the gambler's fallacy. Adaptive boards run the other way: after a few wins they get stingier. The Odds lab plots all three.</p>
+
+    <h3>3 · Physical knobs, rigs and setup</h3>
+    <table class="stack"><thead><tr><th>Knob</th><th>Effect</th><th>Kind</th></tr></thead><tbody>
+      <tr><td>Drop-depth limit</td><td>The claw stops short of the bottom, so low prizes are unreachable.</td><td>Menu (up/down limits)</td></tr>
+      <tr><td>Gantry speed and acceleration</td><td>A jerky start toward the chute adds load and shakes prizes loose.</td><td>Menu (axis speeds)</td></tr>
+      <tr><td>Game timer</td><td>Less time to line up the depth.</td><td>Menu</td></tr>
+      <tr><td>Claw type and opening</td><td>2-prong vs 3-prong, how wide it opens versus the prize size.</td><td>Hardware</td></tr>
+      <tr><td>Tight packing</td><td>Prizes wedged together, so nothing lifts cleanly.</td><td>Setup (widely reported)</td></tr>
+      <tr><td>Oversized or slippery prizes</td><td>Heavy load, low friction (satin, smooth plastic).</td><td>Merchandising</td></tr>
+      <tr><td>Chute guard height</td><td>A prize must clear a taller acrylic wall, and swinging prizes bounce off it.</td><td>Setup</td></tr>
+      <tr><td>Prize placement</td><td>Easy-looking prizes far from the chute, or on display shelves.</td><td>Setup</td></tr>
+    </tbody></table>
+    <p class="cap">"Menu" knobs appear in the manuals cited below. Setup and merchandising tricks are widely described by operators and players, but I haven't found manufacturer documentation for each one.</p>
+
+    <h3>4 · How to read a real machine</h3>
+    <ol>
+      <li><b>Watch first.</b> Count plays since the last grip that squeezed hard and held to the top.</li>
+      <li><b>Test the mode.</b> Two strong grips close together rule out a strict counter.</li>
+      <li><b>Wasted strong grips.</b> On boards that reset only when a prize drops, a fumbled strong play means the next one is strong too.</li>
+      <li><b>Walk around the cabinet.</b> Depth is the hard axis. Look from the side, and use the claw's shadow from the top LEDs.</li>
+      <li><b>Pick well.</b> Near the chute, loose, upright, with a neck or limbs to hook. Avoid packed, oversized or slippery prizes.</li>
+      <li><b>Adaptive boards:</b> walk away after someone else wins.</li>
+    </ol>
+
+    <h3>5 · Is it gambling?</h3>
+    <p>Most places classify cranes as amusement devices, not gambling machines, which is why payout settings don't have to be posted. Rules vary by state and country, and some require minimum claw strength or skill elements. This is general information, not legal advice.</p>
+
+    <h3>Sources</h3>
+    <ol class="src">
+      <li><a href="https://arcade-museum.com/manuals-arcade/F/Fun-Zone-User-Manual-REV-1_00004.pdf">Fun Zone crane user manual</a>: grab, carry and every-10th-play strength settings; speed and limit menus.</li>
+      <li><a href="https://cdn.shopify.com/s/files/1/0908/1100/7265/files/CM-LS-003-GRN-Manual.pdf">CM-LS-003 claw machine manual</a>: claw strength 5–100V, strength time; <a href="https://cdn.shopify.com/s/files/1/0908/1100/7265/files/CM-LS-003-BLU-Manual.pdf">BLU version</a>: release strength.</li>
+      <li><a href="https://www.candymachines.com/Setting-Claw-Strength.aspx">CandyMachines: Setting claw strength</a>: strong, low and bonus definitions.</li>
+      <li><a href="https://manuals.plus/elaut/e-claw-intraxion-controller-standard-software-manual">Elaut E-Claw IntraXion manual</a>: payout % from price and product cost, 20–50%.</li>
+      <li><a href="https://manualshive.com/en/manual/elaut/big-one-3/2376320?page=11">Elaut Big One Xtreme II manual</a>: automatic mode adjusts claw power to stabilise payout.</li>
+      <li><a href="https://www.betson.com/wp-content/uploads/2023/07/804MAN001-rA-Prize-Cube-6-Player-User-Manual.pdf">Betson Prize Cube manual</a>: profit rate, prize cost, game cost; Pay Til Win.</li>
+      <li><a href="https://boingboing.net/2015/06/05/as-you-suspected-claw-machine.html">Boing Boing (2015)</a>: manual excerpt describing profit-based full-strength plays.</li>
+      <li><a href="https://www.gadgetreview.com/tiktoker-exposes-how-arcade-claw-machines-are-rigged">GadgetReview</a>: operator manuals with full-strength cycles of every 1 to every 50 plays.</li>
+    </ol>
+    <p class="cap">Physics: Rapier (rigid bodies, jointed claw on a slack string) with three.js rendering. Plush can't deform in a rigid-body engine, so fabric grip is modelled as friction-limited holding. Everything else, including contacts, cradling, swinging and chute bounces, is simulated.</p>
+  </div>
+</aside>
+</main>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

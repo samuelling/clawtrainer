@@ -1,0 +1,347 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { PRIZES } from './specs.js';
+import { CAB, CHUTE } from './sim.js';
+
+const PINK = 0xff3ea5, TEAL = 0x2ff3dc;
+const TARGET = new THREE.Vector3(0, 0.36, 0);
+export const VIEWS = {
+  front: { pos: [0, 0.7, 1.32], label: 'Front' },
+  left: { pos: [-1.3, 0.62, 0.3], label: 'Left side' },
+  right: { pos: [1.3, 0.62, 0.3], label: 'Right side' },
+  top: { pos: [0.001, 1.75, 0.22], label: 'Overhead' },
+  low: { pos: [0.22, 0.2, 1.05], label: 'Glass level' },
+};
+
+function canvasTex(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+function noiseTex(size, scale = 1) {
+  return canvasTex(size, size, (g, w, h) => {
+    const img = g.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) {
+      const v = 128 + (Math.random() - 0.5) * 255 * scale;
+      img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }, false);
+}
+
+export class Renderer {
+  constructor(canvas) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.85;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
+    const scene = this.scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d0716);
+    scene.fog = new THREE.Fog(0x0d0716, 2.6, 6);
+    const pm = new THREE.PMREMGenerator(r);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.28;
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.02, 20);
+    this.camera.position.set(...VIEWS.front.pos);
+    const oc = this.controls = new OrbitControls(this.camera, canvas);
+    oc.target.copy(TARGET); oc.enableDamping = true; oc.dampingFactor = 0.08;
+    oc.minDistance = 0.55; oc.maxDistance = 2.4; oc.maxPolarAngle = Math.PI * 0.53; oc.minPolarAngle = 0.02;
+    oc.enablePan = false; oc.rotateSpeed = 0.7;
+    this.flyTo = null;
+    this.fabric = noiseTex(256, 0.9); this.fabric.wrapS = this.fabric.wrapT = THREE.RepeatWrapping; this.fabric.repeat.set(3, 3);
+    this.mats = {};
+    this._lights();
+    this._cabinet();
+    this._claw();
+    this.plushMeshes = new Map();
+    this.last = performance.now();
+  }
+
+  resize(w, h) {
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.fov = w / h < 0.8 ? 62 : 44;
+    this.camera.updateProjectionMatrix();
+  }
+
+  view(name) {
+    const v = VIEWS[name]; if (!v) return;
+    this.flyTo = { from: this.camera.position.clone(), to: new THREE.Vector3(...v.pos), t: 0 };
+  }
+
+  _lights() {
+    const s = this.scene;
+    s.add(new THREE.HemisphereLight(0xd9c9ff, 0x221133, 0.35));
+    const top = new THREE.SpotLight(0xfff6f0, 4.5, 3, Math.PI / 3.2, 0.6, 1.2);
+    top.position.set(0, 1.08, 0.02); top.target.position.set(0, 0, 0);
+    top.castShadow = true; top.shadow.mapSize.set(1024, 1024); top.shadow.bias = -0.0004; top.shadow.radius = 4;
+    top.shadow.camera.near = 0.1; top.shadow.camera.far = 1.6;
+    s.add(top, top.target);
+    for (const [x, c] of [[-0.45, PINK], [0.45, PINK]]) {
+      const p = new THREE.PointLight(c, 0.35, 1.6, 2); p.position.set(x, 0.5, 0.36); s.add(p);
+    }
+    const tl = new THREE.PointLight(TEAL, 0.5, 1.8, 2); tl.position.set(0, -0.25, 0.7); s.add(tl);
+    const key = new THREE.DirectionalLight(0xffe2f4, 0.35); key.position.set(0.8, 1.6, 1.8); s.add(key);
+  }
+
+  // soft additive halo around a neon tube (cheap stand-in for bloom)
+  _halo(geom, color, opacity = 0.16) {
+    const m = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }));
+    m.renderOrder = 2; return m;
+  }
+
+  _neon(color, intensity = 3.2) {
+    return new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: intensity, roughness: 0.4 });
+  }
+
+  _cabinet() {
+    const s = this.scene, { W, D, TOP } = CAB;
+    const g = this.cab = new THREE.Group(); s.add(g);
+    // fur bed
+    const fur = new THREE.MeshPhysicalMaterial({ color: 0xf4f1fa, roughness: 1, sheen: 1, sheenColor: 0xffffff, sheenRoughness: 0.6, bumpMap: this.fabric, bumpScale: 2.5 });
+    const fx = CHUTE.x1, fz = CHUTE.z0, T = 0.04;
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(W / 2 - fx, T, D), fur); b1.position.set((fx + W / 2) / 2, -T / 2, 0);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(fx + W / 2, T, fz + D / 2), fur); b2.position.set((-W / 2 + fx) / 2, -T / 2, (-D / 2 + fz) / 2);
+    for (const b of [b1, b2]) { b.receiveShadow = true; g.add(b); }
+    // back wall tiles
+    const tiles = canvasTex(1024, 1024, (c, w, h) => {
+      c.fillStyle = '#f6f4fb'; c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#c9c4d6'; c.lineWidth = 3;
+      for (let i = 0; i <= 12; i++) { c.beginPath(); c.moveTo(i * w / 12, 0); c.lineTo(i * w / 12, h); c.stroke(); c.beginPath(); c.moveTo(0, i * h / 12); c.lineTo(w, i * h / 12); c.stroke(); }
+    });
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.35, emissive: 0xffffff, emissiveMap: tiles, emissiveIntensity: 0.04 }));
+    back.position.set(0, (TOP + 0.1) / 2 - 0.02, -D / 2 - 0.001); back.receiveShadow = true; g.add(back);
+    // neon sign on back wall
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.007, 12, 80), this._neon(0x6a7bff, 2.6)); ring.position.set(0.08, 0.5, -D / 2 + 0.02); g.add(ring);
+    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.005, 12, 80), this._neon(PINK, 2.6)); ring2.position.set(0.08, 0.5, -D / 2 + 0.025); g.add(ring2);
+    const h1 = this._halo(new THREE.TorusGeometry(0.15, 0.022, 10, 80), 0x6a7bff, 0.13); h1.position.copy(ring.position); g.add(h1);
+    const h2 = this._halo(new THREE.TorusGeometry(0.12, 0.018, 10, 80), PINK, 0.13); h2.position.copy(ring2.position); g.add(h2);
+    // side walls tiles (dim)
+    for (const sx of [-1, 1]) {
+      const sw = new THREE.Mesh(new THREE.PlaneGeometry(D, TOP + 0.1), new THREE.MeshPhysicalMaterial({ color: 0xffd6ee, roughness: 0.05, transparent: true, opacity: 0.08, envMapIntensity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
+      sw.rotation.y = sx * Math.PI / 2; sw.position.set(sx * W / 2, (TOP + 0.1) / 2 - 0.02, 0); g.add(sw);
+    }
+    // front glass
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.05, envMapIntensity: 0.25, depthWrite: false }));
+    glass.position.set(0, (TOP + 0.1) / 2 - 0.02, D / 2 + 0.002); g.add(glass);
+    // chute guard (acrylic) + shaft
+    const acr = new THREE.MeshPhysicalMaterial({ color: 0xe6f7ff, roughness: 0.08, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
+    this.lipMat = acr;
+    this.lipA = new THREE.Mesh(new THREE.BoxGeometry(0.006, 1, D / 2 - CHUTE.z0), acr);
+    this.lipB = new THREE.Mesh(new THREE.BoxGeometry(CHUTE.x1 - CHUTE.x0 + 0.006, 1, 0.006), acr);
+    g.add(this.lipA, this.lipB);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(CHUTE.x1 - CHUTE.x0, 0.4, D / 2 - CHUTE.z0), new THREE.MeshStandardMaterial({ color: 0x1a1024, roughness: 0.9, side: THREE.BackSide }));
+    shaft.position.set((CHUTE.x0 + CHUTE.x1) / 2, -0.22, (CHUTE.z0 + D / 2) / 2); g.add(shaft);
+    this.chuteGlow = new THREE.Mesh(new THREE.PlaneGeometry(CHUTE.x1 - CHUTE.x0 - 0.01, D / 2 - CHUTE.z0 - 0.01), this._neon(TEAL, 0.0));
+    this.chuteGlow.rotation.x = -Math.PI / 2; this.chuteGlow.position.set((CHUTE.x0 + CHUTE.x1) / 2, -0.42, (CHUTE.z0 + D / 2) / 2); g.add(this.chuteGlow);
+    // shelf
+    this.shelf = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.012, 0.12), acr); this.shelf.position.set(0.05, 0.16, -D / 2 + 0.06); this.shelf.visible = false; g.add(this.shelf);
+    // cabinet shell
+    const shell = new THREE.MeshPhysicalMaterial({ color: 0xf3eef7, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 });
+    const pinkShell = new THREE.MeshPhysicalMaterial({ color: 0xff7cc4, roughness: 0.3, clearcoat: 0.8 });
+    const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.62, D + 0.12, 4, 0.025), shell);
+    base.position.set(0, -0.36, 0); base.castShadow = base.receiveShadow = true; g.add(base);
+    const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.2, D + 0.12, 4, 0.02), pinkShell);
+    canopy.position.set(0, TOP + 0.2, 0); g.add(canopy);
+    this.lid = [canopy];
+    const mq = canvasTex(1024, 192, (c, w, h) => {
+      c.fillStyle = '#1a0b24'; c.fillRect(0, 0, w, h);
+      c.font = '700 118px Bungee, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.shadowColor = '#ff3ea5'; c.shadowBlur = 26; c.fillStyle = '#ffd1ec'; c.fillText('CLAWTRAINER', w / 2, h / 2 + 6);
+    });
+    this.marqueeTex = mq;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.06, 0.15), new THREE.MeshStandardMaterial({ map: mq, emissive: 0xffffff, emissiveMap: mq, emissiveIntensity: 1.6 }));
+    sign.position.set(0, TOP + 0.2, D / 2 + 0.062); g.add(sign); this.lid.push(sign);
+    // LED strip under canopy
+    const led = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.01, 0.05), this._neon(0xffffff, 1.4)); led.position.set(0, TOP + 0.09, 0.05); g.add(led);
+    // corner neon tubes
+    for (const [x, z] of [[-W / 2 - 0.045, D / 2 + 0.045], [W / 2 + 0.045, D / 2 + 0.045], [-W / 2 - 0.045, -D / 2 - 0.045], [W / 2 + 0.045, -D / 2 - 0.045]]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, TOP + 0.08, 10), this._neon(PINK, 3.4)); tube.position.set(x, TOP / 2 + 0.02, z); g.add(tube);
+      const halo = this._halo(new THREE.CylinderGeometry(0.03, 0.03, TOP + 0.1, 12, 1, true), PINK, 0.12); halo.position.copy(tube.position); g.add(halo);
+    }
+    // control panel
+    const panel = new THREE.Mesh(new RoundedBoxGeometry(0.46, 0.05, 0.16, 3, 0.015), new THREE.MeshPhysicalMaterial({ color: 0x23182e, roughness: 0.3, clearcoat: 1 }));
+    panel.position.set(0, -0.1, D / 2 + 0.11); panel.rotation.x = 0.18; g.add(panel);
+    this.stick = new THREE.Group(); this.stick.position.set(-0.13, -0.075, D / 2 + 0.11);
+    const shaftM = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.06), new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 1, roughness: 0.25 }));
+    shaftM.position.y = 0.03; const ball = new THREE.Mesh(new THREE.SphereGeometry(0.018, 24, 16), new THREE.MeshPhysicalMaterial({ color: 0xf5f5f5, roughness: 0.15, clearcoat: 1 }));
+    ball.position.y = 0.065; this.stick.add(shaftM, ball); g.add(this.stick);
+    this.btnMat = new THREE.MeshPhysicalMaterial({ color: 0xff2d55, emissive: 0xff2d55, emissiveIntensity: 0.6, roughness: 0.2, clearcoat: 1 });
+    this.btn = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 32), this.btnMat); this.btn.position.set(0.13, -0.07, D / 2 + 0.11); g.add(this.btn);
+    const trimPath = new THREE.CatmullRomCurve3([[-0.3, -0.06], [-0.3, -0.2], [0.3, -0.2], [0.3, -0.06]].map(([x, y]) => new THREE.Vector3(x, y, D / 2 + 0.065)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(trimPath, 40, 0.006, 8), this._neon(TEAL, 3)));
+    g.add(this._halo(new THREE.TubeGeometry(trimPath, 40, 0.02, 8), TEAL, 0.14));
+    const trim2 = new THREE.CatmullRomCurve3([[-0.26, -0.24], [-0.26, -0.3], [0.26, -0.3], [0.26, -0.24]].map(([x, y]) => new THREE.Vector3(x, y, D / 2 + 0.065)));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(trim2, 40, 0.006, 8), this._neon(PINK, 3)));
+    g.add(this._halo(new THREE.TubeGeometry(trim2, 40, 0.02, 8), PINK, 0.14));
+    // gantry rails
+    const metal = this.chrome = new THREE.MeshStandardMaterial({ color: 0xd8dbe2, metalness: 1, roughness: 0.22 });
+    for (const sx of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, D), metal); rail.position.set(sx * (W / 2 - 0.02), TOP + 0.06, 0); g.add(rail); }
+    this.bridge = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, 0.018, 0.03), metal); this.bridge.position.y = TOP + 0.06; g.add(this.bridge);
+    // floor + neighbouring cabinets for atmosphere
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshStandardMaterial({ color: 0x150c20, roughness: 0.6, metalness: 0.2 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.67; floor.receiveShadow = true; s.add(floor);
+    for (const sx of [-1, 1]) {
+      const nb = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 1.85, D + 0.12, 3, 0.02), new THREE.MeshStandardMaterial({ color: 0x2a1838, roughness: 0.5 }));
+      nb.position.set(sx * 1.9, 0.25, -0.35); s.add(nb);
+      const ns = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.3, 0.012), this._neon(sx < 0 ? 0x5ad1ff : 0xffd23f, 2.6)); ns.position.set(sx * 1.9 - sx * 0.47, 0.35, -0.35 + D / 2 + 0.06); s.add(ns);
+    }
+  }
+
+  setCabinet(m) {
+    const { D } = CAB, lip = Math.max(0.01, m.chuteLip);
+    this.lipA.scale.y = lip; this.lipA.position.set(CHUTE.x1 + 0.004, lip / 2, (CHUTE.z0 + D / 2) / 2);
+    this.lipB.scale.y = lip; this.lipB.position.set((CHUTE.x0 + CHUTE.x1) / 2, lip / 2, CHUTE.z0 - 0.004);
+    this.shelf.visible = !!m.shelf;
+  }
+
+  _claw() {
+    const g = this.clawG = new THREE.Group(); this.scene.add(g);
+    this.trolley = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.04, 0.06, 2, 0.008), this.chrome);
+    this.scene.add(this.trolley);
+    this.headM = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 40), this.chrome); body.castShadow = true;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0385, 0.0385, 0.012, 40), new THREE.MeshPhysicalMaterial({ color: 0xd3122f, roughness: 0.3, clearcoat: 1 }));
+    band.position.y = 0.02;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.034, 0.014, 32), this.chrome); cap.position.y = 0.037;
+    this.headM.add(body, band, cap);
+    g.add(this.headM);
+    // coiled cord (helix), scaled to length each frame
+    const pts = []; for (let i = 0; i <= 400; i++) { const t = i / 400; pts.push(new THREE.Vector3(Math.cos(t * 60 * Math.PI) * 0.011, -t, Math.sin(t * 60 * Math.PI) * 0.011)); }
+    this.cord = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 800, 0.0022, 6), new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.5 }));
+    this.cord.castShadow = true; this.scene.add(this.cord);
+    this.prongM = [];
+  }
+
+  buildClaw(sim) {
+    for (const p of this.prongM) this.scene.remove(p);
+    this.prongM = [];
+    for (const p of sim.prongs) {
+      const grp = new THREE.Group();
+      const pts = p.prof.map(v => new THREE.Vector3(...v));
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.2);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, p.rad, 10), this.chrome); tube.castShadow = true;
+      grp.add(tube);
+      const tipBall = new THREE.Mesh(new THREE.SphereGeometry(p.rad * 1.15, 12, 8), new THREE.MeshPhysicalMaterial({ color: 0x222222, roughness: 0.6 }));
+      tipBall.position.copy(pts[pts.length - 1]); grp.add(tipBall);
+      if (sim.m.prongs === 2) {
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(p.rad, p.rad, 0.048 * sim.m.prongLen, 10), this.chrome);
+        foot.position.copy(pts[2]); foot.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(p.axis.x, 0, p.axis.z)); grp.add(foot);
+      }
+      this.scene.add(grp); this.prongM.push(grp);
+    }
+  }
+
+  _plushMat(kind, color, accent) {
+    const key = kind + color + accent;
+    if (this.mats[key]) return this.mats[key];
+    let m;
+    if (kind === 'body' || kind === 'accent') {
+      const c = new THREE.Color(kind === 'body' ? color : accent);
+      m = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.92, sheen: 1, sheenColor: c.clone().lerp(new THREE.Color(0xffffff), 0.55), sheenRoughness: 0.42, bumpMap: this.fabric, bumpScale: 1.4 });
+    } else if (kind === 'eye') m = new THREE.MeshPhysicalMaterial({ color: 0x0c0a10, roughness: 0.08, clearcoat: 1 });
+    else if (kind === 'nose') m = new THREE.MeshPhysicalMaterial({ color: 0x3b2320, roughness: 0.5, sheen: 0.5 });
+    else if (kind === 'plastic') m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.12, clearcoat: 1, transmission: 0, thickness: 0.02 });
+    else if (kind === 'card') {
+      const tex = canvasTex(256, 384, (g, w, h) => {
+        g.fillStyle = color; g.fillRect(0, 0, w, h);
+        g.fillStyle = accent; g.fillRect(0, h * 0.78, w, h * 0.22); g.fillRect(0, 0, w, h * 0.08);
+        g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(w * 0.14, h * 0.16, w * 0.72, h * 0.56);
+        g.fillStyle = accent; g.beginPath(); g.arc(w / 2, h * 0.4, w * 0.2, 0, 7); g.fill();
+        g.fillStyle = '#fff'; g.font = '700 34px Bungee, Impact, sans-serif'; g.textAlign = 'center'; g.fillText('MEGA', w / 2, h * 0.9);
+      });
+      m = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.45, clearcoat: 0.5 });
+    }
+    return (this.mats[key] = m);
+  }
+
+  addPlush(p) {
+    const spec = PRIZES[p.type], s = p.s, [c0, c1] = p.palette;
+    const grp = new THREE.Group();
+    for (const part of spec.parts) {
+      let mesh, mat = this._plushMat(part.m === 'plastic' ? 'plastic' : part.m, c0, c1);
+      if (part.k === 'ell' || part.k === 'sph') {
+        const r = part.k === 'sph' ? [part.r, part.r, part.r] : part.r;
+        if (spec.capsule) { // two-tone gacha ball
+          const top = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2), this._plushMat('plastic', c0, c1));
+          const bot = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 20, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), this._plushMat('plastic', '#f4f6fb', c1));
+          const seam = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.025, 8, 60), this._plushMat('plastic', '#cfd3dd', c1)); seam.rotation.x = Math.PI / 2;
+          mesh = new THREE.Group(); mesh.add(top, bot, seam);
+          for (const ch of mesh.children) ch.castShadow = true;
+        } else mesh = new THREE.Mesh(new THREE.SphereGeometry(1, part.m === 'eye' ? 12 : 28, part.m === 'eye' ? 8 : 20), mat);
+        mesh.scale.set(r[0] * s, r[1] * s, r[2] * s);
+        mesh.position.set(part.c[0] * s, part.c[1] * s, part.c[2] * s);
+      } else if (part.k === 'cap') {
+        const a = new THREE.Vector3(...part.a).multiplyScalar(s), b = new THREE.Vector3(...part.b).multiplyScalar(s);
+        const L = a.distanceTo(b);
+        mesh = new THREE.Mesh(new THREE.CapsuleGeometry(part.r * s, L, 8, 18), mat);
+        mesh.position.copy(a).add(b).multiplyScalar(0.5);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      } else if (part.k === 'box') {
+        mesh = new THREE.Mesh(new RoundedBoxGeometry(part.h[0] * 2 * s, part.h[1] * 2 * s, part.h[2] * 2 * s, 3, 0.004), mat);
+        mesh.position.set(part.c[0] * s, part.c[1] * s, part.c[2] * s);
+      }
+      if (mesh.isMesh) { mesh.castShadow = part.m !== 'eye'; mesh.receiveShadow = true; }
+      grp.add(mesh);
+    }
+    if (!spec.capsule && spec.fabric === 'plush') { // little white sewn-in tag
+      const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.012 * s, 0.022 * s), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.8 }));
+      tag.position.set(0.03 * s, 0.02 * s, -0.04 * s); tag.rotation.set(0.3, 0.6, 0); grp.add(tag);
+    }
+    this.scene.add(grp);
+    this.plushMeshes.set(p.id, { grp, p });
+  }
+
+  clearPlush() { for (const { grp } of this.plushMeshes.values()) this.scene.remove(grp); this.plushMeshes.clear(); }
+  removePlush(id) { const e = this.plushMeshes.get(id); if (e) { e.fall = 0; } }
+
+  sync(sim, input) {
+    for (const [id, e] of this.plushMeshes) {
+      const p = e.p;
+      if (!p.alive) { // fall down the chute and vanish
+        e.fall = (e.fall || 0) + 1;
+        e.grp.position.y -= 0.01; if (e.fall > 50) { this.scene.remove(e.grp); this.plushMeshes.delete(id); }
+        continue;
+      }
+      const t = p.body.translation(), q = p.body.rotation();
+      e.grp.position.set(t.x, t.y, t.z); e.grp.quaternion.set(q.x, q.y, q.z, q.w);
+    }
+    const h = sim.head.translation();
+    this.headM.position.set(h.x, h.y, h.z);
+    this.trolley.position.set(sim.gpos.x, CAB.TOP + 0.04, sim.gpos.z);
+    this.bridge.position.z = sim.gpos.z;
+    const L = Math.max(0.01, CAB.TOP + 0.04 - (h.y + 0.037));
+    this.cord.position.set(sim.gpos.x, CAB.TOP + 0.02, sim.gpos.z);
+    this.cord.scale.set(1, L, 1);
+    sim.prongs.forEach((p, i) => {
+      const m = this.prongM[i]; if (!m) return;
+      const t = p.body.translation(), q = p.body.rotation();
+      m.position.set(t.x, t.y, t.z); m.quaternion.set(q.x, q.y, q.z, q.w);
+    });
+    this.stick.rotation.set(input.z * 0.35, 0, -input.x * 0.35);
+    this.btnMat.emissiveIntensity = input.drop || sim.phase === 'drop' ? 2.4 : 0.6 + 0.3 * Math.sin(performance.now() / 300);
+    this.chuteGlow.material.emissiveIntensity *= 0.95;
+  }
+
+  flash() { this.chuteGlow.material.emissiveIntensity = 4; }
+
+  frame() {
+    const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (this.flyTo) {
+      const f = this.flyTo; f.t = Math.min(1, f.t + dt * 2.2);
+      const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2;
+      this.camera.position.lerpVectors(f.from, f.to, e);
+      if (f.t >= 1) this.flyTo = null;
+    }
+    this.controls.update();
+    const above = this.camera.position.y > CAB.TOP + 0.12; // lift the lid for overhead looks
+    for (const m of this.lid) m.visible = !above;
+    this.renderer.render(this.scene, this.camera);
+    return dt;
+  }
+}

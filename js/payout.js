@@ -1,0 +1,174 @@
+// Payout engines + machine presets. The engine decides, at coin-in, whether this play gets a
+// strong grip (or, for adaptive boards, what voltage multiplier). Physics then does the rest.
+
+export const DEFAULTS = {
+  // claw hardware
+  prongs: 3, prongLen: 1, openAngle: 1.05, torque48: 0.15, springTorque: 0.12, headMass: 0.2,
+  tips: 'wire', linkStiff: 3, prongGrip: 1.2, gripMu: 1.2, softness: 14, iters: 12, prongDensity: 2600,
+  // coil voltages (the knobs in the service menu)
+  pickupV: 40, carryV: 40, strongV: 48, closeTime: 0.7, holdTime: 0.4,
+  // motion
+  dropLimit: 0.78, gantrySpeed: 0.2, gantryAccel: 1.0, timer: 30, controls: 'joystick',
+  // cabinet + stock
+  fabricGrip: 1, chuteLip: 0.04, shelf: false,
+  prize: { types: ['bear', 'bunny', 'duck'], size: 'M', count: 16, packing: 'loose' },
+  payout: { mode: 'fair', N: 10, p: 0.1, playCost: 1, prizeCost: 3, payoutPct: 30, resetOn: 'strong', guarantee: 20, gain: 0.35 },
+};
+
+export const MODES = {
+  fair: { label: 'Fair (no payout control)', short: 'Every play gets the same grip. Pure skill.' },
+  everyN: { label: 'Fixed: every Nth play', short: 'A counter. Play N is always strong. Fully deterministic.' },
+  deck: { label: 'Random within each cycle', short: 'One strong play hidden somewhere in each block of N, like a shuffled deck with one ace.' },
+  random: { label: 'Independent draws', short: 'Every play is a fresh 1-in-N roll. Streaks mean nothing.' },
+  profit: { label: 'Profit accumulator', short: 'Revenue earmarked for prizes builds up. Strong grip once it covers a prize.' },
+  pity: { label: 'Random + guarantee', short: 'Independent odds, plus a guaranteed strong play after a dry spell.' },
+  auto: { label: 'Adaptive (auto claw power)', short: 'No strong/weak plays. Voltage drifts up or down to steer the win rate toward a target.' },
+};
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+export const mk = (over) => { const m = clone(DEFAULTS); for (const k in over) m[k] = (typeof over[k] === 'object' && !Array.isArray(over[k])) ? { ...m[k], ...over[k] } : over[k]; return m; };
+
+export const PRESETS = [
+  {
+    id: 'trainer', name: 'Honest Crane', tag: 'Fair · 3-prong',
+    blurb: 'No payout control: every play gets the same 40V grip. Use it to learn aim, depth and where to grab.',
+    m: mk({ pickupV: 40, carryV: 40, payout: { mode: 'fair' } }),
+  },
+  {
+    id: 'neon', name: 'Neon Plush (1 in 6)', tag: 'Cycle · 2-prong',
+    blurb: 'Modelled on the 2-prong cabinet in your photo, with the "1 out of 6" the operator quoted. One strong play is hidden in each block of six, so a losing streak really does raise the odds.',
+    m: mk({ prongs: 2, prongLen: 1.08, pickupV: 34, carryV: 14, strongV: 48, chuteLip: 0.05, prize: { types: ['bunny', 'blob', 'duck'], count: 16 }, payout: { mode: 'deck', N: 6, playCost: 1.25 } }),
+  },
+  {
+    id: 'mall', name: 'Mall Classic', tag: 'Every 10th · 3-prong',
+    blurb: 'Grip strong at the bottom, weak once moving, and full strength from grab to drop-off on every 10th play. This is the documented default on some US boards.',
+    m: mk({ pickupV: 40, carryV: 16, strongV: 46, payout: { mode: 'everyN', N: 10, playCost: 1 } }),
+  },
+  {
+    id: 'profit', name: 'Profit Mode', tag: 'Accumulator · 3-prong',
+    blurb: 'Coin value, prize cost and payout % go into the menu, and the board works out when to send full strength. $1 a play, a $4 prize and 25% payout gives a strong grip about every 16 plays.',
+    m: mk({ pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'profit', playCost: 1, prizeCost: 4, payoutPct: 25 } }),
+  },
+  {
+    id: 'auto', name: 'Auto Claw', tag: 'Adaptive · 3-prong',
+    blurb: 'Like "automatic mode" boards: no discrete strong plays. Claw power is nudged after every play to hold the payout near a target (manuals quote 20–50%). Win a few, and it gets weaker.',
+    m: mk({ pickupV: 34, carryV: 30, strongV: 48, payout: { mode: 'auto', playCost: 1, prizeCost: 3, payoutPct: 30, gain: 0.35 } }),
+  },
+  {
+    id: 'dice', name: 'Dice Box', tag: 'Independent 1/8',
+    blurb: 'Every play rolls the same 1-in-8 odds. Here streak-watching is the gambler\'s fallacy, which makes it a good control condition.',
+    m: mk({ pickupV: 38, carryV: 12, strongV: 48, payout: { mode: 'random', N: 8 } }),
+  },
+  {
+    id: 'pity', name: 'Pity Timer', tag: 'Random + guarantee',
+    blurb: 'A 1-in-15 roll each play, plus a guaranteed strong grip after 20 plays without one ("pay til win" style).',
+    m: mk({ pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'pity', N: 15, guarantee: 20 } }),
+  },
+  {
+    id: 'oneshot', name: 'Two-Button Oldie', tag: 'One-shot controls',
+    blurb: 'An old-school cabinet: hold ▶ once to move right, then hold ▲ once to move back, no corrections. The grip is fair-ish but your aim is committed.',
+    m: mk({ controls: 'oneshot', pickupV: 42, carryV: 30, payout: { mode: 'fair' }, timer: 20 }),
+  },
+  {
+    id: 'shark', name: 'The Shark', tag: 'Everything rigged',
+    blurb: 'Every knob turned against you: tight-packed oversized plush, slippery fabric, high chute guard, short drop limit, jerky gantry, weak carry and a 15% profit setting.',
+    m: mk({ pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.66, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,
+      prize: { types: ['bear', 'longcat', 'box'], size: 'L', count: 11, packing: 'tight' }, payout: { mode: 'profit', playCost: 2, prizeCost: 9, payoutPct: 15 } }),
+  },
+];
+
+// ---------------------------------------------------------------------------------------
+export class Engine {
+  constructor(pay) { this.pay = { ...pay }; this.reset(); }
+  reset() {
+    Object.assign(this, { plays: 0, spent: 0, wins: 0, strongGiven: 0, since: 0, armed: false, bank: 0, vMul: 1, ewma: null, slot: null, hist: [], pending: null });
+    this._newDeck();
+  }
+  _newDeck() { this.slot = 1 + Math.floor(Math.random() * Math.max(1, this.pay.N)); }
+  target() { const P = this.pay; return (P.playCost * P.payoutPct / 100) / P.prizeCost; }
+
+  // probability that the NEXT play is strong, given everything the board knows
+  nextOdds() {
+    const P = this.pay, k = this.since;
+    if (this.armed) return 1;
+    switch (P.mode) {
+      case 'fair': return 1;
+      case 'everyN': return k + 1 >= P.N ? 1 : 0;
+      case 'deck': return 1 / Math.max(1, P.N - k);
+      case 'random': return 1 / P.N;
+      case 'profit': return this.bank + P.playCost * P.payoutPct / 100 >= P.prizeCost ? 1 : 0;
+      case 'pity': return k + 1 >= P.guarantee ? 1 : 1 / P.N;
+      case 'auto': return null;
+    }
+  }
+
+  decide() {
+    const P = this.pay;
+    this.plays++; this.spent += P.playCost;
+    let strong = false;
+    if (this.armed) strong = true;
+    else switch (P.mode) {
+      case 'fair': strong = true; break;
+      case 'everyN': strong = this.since + 1 >= P.N; break;
+      case 'deck': strong = this.since + 1 === this.slot; break;
+      case 'random': strong = Math.random() < 1 / P.N; break;
+      case 'profit': this.bank += P.playCost * P.payoutPct / 100; strong = this.bank >= P.prizeCost; break;
+      case 'pity': strong = this.since + 1 >= P.guarantee || Math.random() < 1 / P.N; break;
+      case 'auto': strong = false; break;
+    }
+    if (P.mode === 'fair') strong = false; // fair = no strong/weak distinction; uses the base voltages
+    this.since++;
+    if (strong) { this.strongGiven++; if (P.resetOn !== 'prize') this._reset(); else this.armed = true; }
+    else if (P.mode === 'deck' && this.since >= P.N && !this.armed) { this.since = 0; this._newDeck(); }
+    this.pending = { strong, vMul: P.mode === 'auto' ? this.vMul : 1 };
+    return this.pending;
+  }
+
+  _reset() {
+    const P = this.pay;
+    this.since = 0; this.armed = false;
+    if (P.mode === 'profit') this.bank = Math.max(0, this.bank - P.prizeCost);
+    if (P.mode === 'deck') this._newDeck();
+  }
+
+  settle(res) {
+    const P = this.pay, pl = this.pending || { strong: false, vMul: 1 };
+    const won = res.won > 0;
+    if (won) this.wins += res.won;
+    if (won && P.resetOn === 'prize') this._reset();
+    if (P.mode === 'auto') {
+      const a = 0.12, x = res.won || 0;
+      this.ewma = this.ewma == null ? this.target() : (1 - a) * this.ewma + a * x;
+      const err = (this.target() - this.ewma) / Math.max(1e-3, this.target());
+      this.vMul = Math.min(1.35, Math.max(0.45, this.vMul * Math.exp(P.gain * Math.max(-1, Math.min(1, err)) * 0.25)));
+    }
+    this.hist.push({ strong: pl.strong, vMul: pl.vMul, outcome: res.outcome, won: res.won, ghost: !!res.ghost });
+    if (this.hist.length > 400) this.hist.shift();
+    this.pending = null;
+  }
+}
+
+// ---------------------------------------------------------------------------------------
+// Fast Monte Carlo (no physics): skill = P(win | strong grip), luck = P(win | weak grip).
+export function monteCarlo(pay, { plays = 20000, skill = 0.6, luck = 0.03, waitK = 0 } = {}) {
+  const e = new Engine(pay);
+  const gaps = [], hazN = new Array(41).fill(0), hazS = new Array(41).fill(0);
+  let lastStrong = -1, sinceStrong = 0, myCost = 0, myWins = 0, myPlays = 0;
+  for (let i = 0; i < plays; i++) {
+    const k = Math.min(40, sinceStrong);
+    const mine = sinceStrong >= waitK; // strategy: only step up after k non-strong plays by others
+    const d = e.decide();
+    const strong = pay.mode === 'fair' ? true : pay.mode === 'auto' ? Math.random() < Math.min(1, Math.max(0, (e.vMul - 0.6) / 0.7)) : d.strong;
+    hazN[k]++; if (strong) hazS[k]++;
+    const won = Math.random() < (strong ? skill : luck) ? 1 : 0;
+    if (mine) { myPlays++; myCost += pay.playCost; myWins += won; }
+    e.settle({ won, outcome: won ? 'win' : 'miss' });
+    if (strong) { if (lastStrong >= 0) gaps.push(i - lastStrong); lastStrong = i; sinceStrong = 0; } else sinceStrong++;
+  }
+  const hazard = hazN.map((n, k) => (n > 30 ? hazS[k] / n : null));
+  return {
+    plays, wins: e.wins, costPerWin: e.wins ? e.spent / e.wins : Infinity, gaps, hazard,
+    payout: e.wins * pay.prizeCost / e.spent,
+    strategy: { plays: myPlays, wins: myWins, costPerWin: myWins ? myCost / myWins : Infinity },
+  };
+}

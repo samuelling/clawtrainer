@@ -1,0 +1,345 @@
+import R from 'rapier';
+import { Sim } from './sim.js';
+import { Renderer, VIEWS } from './render.js';
+import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
+import { PRIZES, PRIZE_KEYS, SIZES } from './specs.js';
+
+{
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (v) => isFinite(v) ? '$' + (v >= 100 ? v.toFixed(0) : v.toFixed(2)) : '—';
+
+let sim, ren, eng, cur, preset, reveal = false, haul = [];
+const input = { x: 0, z: 0, drop: false, hold: false };
+const keys = new Set();
+let lastPlay = null, crowdLog = [];
+
+// ---------------- audio (tiny synth) ----------------
+let ac = null, hum = null;
+function audio() {
+  if (ac) return;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.value = 70; f.type = 'lowpass'; f.frequency.value = 400; g.gain.value = 0;
+    o.connect(f).connect(g).connect(ac.destination); o.start(); hum = { o, g };
+  } catch { ac = null; }
+}
+function blip(freqs, dur = 0.09, type = 'square', vol = 0.05) {
+  if (!ac) return;
+  freqs.forEach((fr, i) => {
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * dur;
+    o.type = type; o.frequency.value = fr; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.95);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+  });
+}
+
+// ---------------- machine lifecycle ----------------
+function loadMachine(m, meta) {
+  cur = JSON.parse(JSON.stringify(m)); preset = meta;
+  sim.build(cur);
+  ren.setCabinet(cur); ren.buildClaw(sim); ren.clearPlush();
+  for (const p of sim.plush) ren.addPlush(p);
+  eng = new Engine(cur.payout);
+  haul = []; crowdLog = []; lastPlay = null;
+  $('mName').textContent = meta.name; $('mTag').textContent = meta.tag;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.id === meta.id));
+  const one = cur.controls === 'oneshot';
+  $('pad').style.display = one ? 'none' : ''; $('shot').style.display = one ? 'flex' : 'none';
+  buildTune(); renderStats(); setAct();
+  $('crowdNote').textContent = '';
+  try { localStorage.setItem('ct-machine', meta.id); } catch {}
+}
+
+function coin() {
+  if (sim.phase !== 'idle') return;
+  audio();
+  if (sim.aliveCount() < Math.ceil(cur.prize.count * 0.6)) sim.restock();
+  const play = eng.decide();
+  lastPlay = play;
+  sim.coin(play);
+  blip([1320, 1760], 0.07, 'triangle', 0.06);
+  setAct();
+}
+
+function act() {
+  if (sim.phase === 'idle') coin();
+  else if (sim.phase === 'aim') { input.drop = true; blip([440], 0.12, 'square', 0.04); }
+}
+
+function setAct() {
+  const b = $('act'), ph = sim?.phase || 'idle';
+  const cost = cur ? cur.payout.playCost : 1;
+  if (ph === 'idle') { b.className = 'big coin'; b.innerHTML = 'INSERT<br>' + esc(money(cost).replace('.00', '')); b.disabled = false; }
+  else if (ph === 'aim') { b.className = 'big'; b.textContent = 'DROP'; b.disabled = false; }
+  else if (ph === 'shotX' || ph === 'shotZ') { b.className = 'big'; b.textContent = ph === 'shotX' ? 'HOLD ▶' : 'HOLD ▲'; b.disabled = true; }
+  else { b.className = 'big'; b.textContent = '…'; b.disabled = true; }
+}
+
+const PHASE = { idle: 'Insert coin', aim: 'Aim', shotX: 'Hold ▶ once', shotZ: 'Hold ▲ once', drop: 'Dropping', close: 'Grabbing', rise: 'Lifting', carry: 'To the chute', release: 'Release', settle: '…' };
+
+let toastT = 0;
+function toast(title, body, ms = 3400) {
+  const t = $('toast'); t.innerHTML = `<h3>${esc(title)}</h3>${body}`; t.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+
+function handleEvents() {
+  for (const e of sim.events.splice(0)) {
+    if (e.type === 'phase') { setAct(); if (e.data === 'drop') blip([300, 220], 0.15, 'sawtooth', 0.03); if (e.data === 'close') blip([180], 0.2, 'square', 0.04); }
+    else if (e.type === 'spawn') ren.addPlush(e.data);
+    else if (e.type === 'win') { ren.flash(); haul.push(e.data.type); blip([784, 988, 1175, 1568], 0.11, 'square', 0.06); }
+    else if (e.type === 'slip') { const d = e.data; lastSlip = { cap: d.cap, need: d.need }; }
+    else if (e.type === 'end') endPlay(e.data);
+  }
+}
+let lastSlip = null;
+
+function endPlay(res) {
+  eng.settle(res);
+  const pl = lastPlay || {};
+  const v = sim.voltages ? null : null;
+  const kind = cur.payout.mode === 'fair' ? 'Fair grip' : cur.payout.mode === 'auto' ? `Claw power ×${pl.vMul?.toFixed(2)}` : pl.strong ? 'This was a STRONG play' : 'This was a weak play';
+  const volts = pl.strong ? `${cur.strongV}V all the way` : `${Math.round(Math.min(48, cur.pickupV * (pl.vMul || 1)))}V grab → ${Math.round(Math.min(48, cur.carryV * (pl.vMul || 1)))}V carry`;
+  if (res.outcome === 'win') toast('Winner!', `${esc(kind)} · ${esc(volts)}`);
+  else if (res.outcome === 'dropped') toast('Dropped it', `${esc(kind)} · ${esc(volts)}${lastSlip ? `<br>Slipped: grip ${lastSlip.cap.toFixed(2)} N &lt; load ${lastSlip.need.toFixed(2)} N` : ''}`);
+  else toast('Missed', `${esc(kind)} · ${esc(volts)}<br>Nothing got lifted. Check depth from the side.`);
+  lastSlip = null; lastPlay = null;
+  renderStats(); setAct();
+}
+
+// ---------------- HUD ----------------
+function hud() {
+  $('phase').textContent = PHASE[sim.phase] || sim.phase;
+  $('timer').textContent = ['aim', 'shotX', 'shotZ'].includes(sim.phase) ? Math.max(0, sim.timeLeft).toFixed(0) + 's' : '';
+  if (!reveal) return;
+  const o = eng.nextOdds();
+  $('hOdds').textContent = cur.payout.mode === 'fair' ? 'n/a (fair)' : o == null ? `power ×${eng.vMul.toFixed(2)}` : (o * 100).toFixed(0) + '%';
+  $('hThis').textContent = lastPlay ? (cur.payout.mode === 'auto' ? `×${lastPlay.vMul.toFixed(2)}` : lastPlay.strong ? 'STRONG' : 'weak') : '–';
+  $('hSince').textContent = eng.since + (eng.armed ? ' (armed)' : '');
+  $('hBankRow').style.display = cur.payout.mode === 'profit' ? '' : 'none';
+  $('hBank').textContent = `${money(eng.bank)} / ${money(cur.payout.prizeCost)}`;
+  $('hVolt').textContent = sim.volt ? sim.volt.toFixed(0) + ' V' : 'off';
+  const g = sim.gripInfo;
+  if (g && g.cap) {
+    const scale = Math.max(g.cap, g.load, 0.5) * 1.15;
+    $('gCap').style.width = (g.cap / scale * 100) + '%'; $('gLoad').style.left = (Math.min(g.load, scale) / scale * 100) + '%';
+    $('hGrip').textContent = `${g.cap.toFixed(2)} N vs ${g.load.toFixed(2)} N ${g.state === 'slipping' ? '· slipping' : ''}`;
+  } else { $('gCap').style.width = '0'; $('gLoad').style.left = '0'; $('hGrip').textContent = ''; }
+}
+
+// ---------------- stats ----------------
+function renderStats() {
+  const mine = eng.hist.filter(h => !h.ghost);
+  const plays = mine.length, wins = mine.reduce((a, h) => a + (h.won || 0), 0), strong = mine.filter(h => h.strong).length;
+  const spent = plays * cur.payout.playCost;
+  const sw = mine.filter(h => h.strong && h.won).length;
+  const cells = [
+    [plays, 'plays'], [money(spent), 'spent'], [wins, 'prizes won'],
+    [wins ? money(spent / wins) : '—', 'cost per prize'],
+    [cur.payout.mode === 'fair' || cur.payout.mode === 'auto' ? '—' : strong, 'strong plays you got'],
+    [strong ? Math.round(sw / strong * 100) + '%' : '—', 'strong plays converted'],
+  ];
+  $('stats').innerHTML = cells.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  $('strip').innerHTML = eng.hist.slice(-80).map(h => `<i class="${h.strong ? 's ' : ''}${h.won ? 'w' : h.outcome === 'dropped' ? 'l' : ''}${h.ghost ? ' g' : ''}" title="${h.ghost ? 'stranger · ' : ''}${h.strong ? 'strong' : 'weak'} · ${esc(h.outcome)}"></i>`).join('') || '<span class="cap">No plays yet.</span>';
+}
+
+function crowd(n) {
+  if (sim.phase !== 'idle') return;
+  const seen = [];
+  for (let i = 0; i < n; i++) {
+    const d = eng.decide();
+    const strong = cur.payout.mode === 'fair' ? true : cur.payout.mode === 'auto' ? eng.vMul > 1.05 : d.strong;
+    const won = Math.random() < (strong ? 0.4 : 0.03) ? 1 : 0;
+    eng.settle({ won, outcome: won ? 'win' : strong ? 'dropped' : 'miss', ghost: true });
+    seen.push(strong ? (won ? 'strong grip, WON' : 'strong grip, fumbled') : (won ? 'weak grip, lucky win' : 'weak grip'));
+  }
+  // what a bystander can count: plays since the last strong-looking grip
+  let k = 0; for (let i = eng.hist.length - 1; i >= 0 && !eng.hist[i].strong; i--) k++;
+  $('crowdNote').textContent = `You saw: ${seen.join(' · ')}. Plays since the last strong-looking grip: ${k}.`;
+  renderStats();
+}
+
+// ---------------- lab ----------------
+function chart(el, data, { xlab, ylab, fmt = (v) => v.toFixed(2), ref = null, color = '#ff3ea5' }) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); el.innerHTML = ''; el.appendChild(s);
+  const draw = () => {
+    const W = s.clientWidth, H = s.clientHeight, L = 40, B = 30, T = 12, Rr = 10;
+    if (W < 80 || H < 80) return;
+    const vals = data.map(d => d.v).filter(v => v != null && isFinite(v));
+    const max = Math.max(ref ?? 0, ...vals, 1e-6) * 1.1;
+    const bw = (W - L - Rr) / data.length;
+    let h = '';
+    for (let i = 0; i <= 4; i++) { const y = T + (H - T - B) * (1 - i / 4); h += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" stroke="#33214a"/><text x="${L - 6}" y="${y + 4}" fill="#b7a6cf" font-size="11" text-anchor="end">${esc(fmt(max * i / 4))}</text>`; }
+    data.forEach((d, i) => {
+      if (d.v == null || !isFinite(d.v)) return;
+      const hh = (H - T - B) * d.v / max, x = L + i * bw + 1;
+      h += `<rect x="${x}" y="${H - B - hh}" width="${Math.max(1, bw - 2)}" height="${hh}" rx="2" fill="${d.c || color}"/>`;
+    });
+    const step = Math.ceil(data.length / (W < 420 ? 6 : 12));
+    data.forEach((d, i) => { if (i % step === 0) h += `<text x="${L + i * bw + bw / 2}" y="${H - B + 15}" fill="#b7a6cf" font-size="11" text-anchor="middle">${esc(d.x)}</text>`; });
+    if (ref != null) { const y = T + (H - T - B) * (1 - ref / max); h += `<line x1="${L}" x2="${W - Rr}" y1="${y}" y2="${y}" stroke="#ffd23f" stroke-dasharray="4 4"/>`; }
+    h += `<text x="${W - Rr}" y="${H - 2}" fill="#b7a6cf" font-size="11" text-anchor="end">${esc(xlab)}</text><text x="${L}" y="10" fill="#b7a6cf" font-size="11">${esc(ylab)}</text>`;
+    s.innerHTML = h;
+  };
+  new ResizeObserver(draw).observe(s);
+}
+
+function runLab() {
+  const pay = cur.payout;
+  const skill = +$('labSkill').value / 100, luck = +$('labLuck').value / 100;
+  const base = monteCarlo(pay, { skill, luck });
+  const hz = base.hazard.slice(0, 31).map((v, k) => ({ x: k, v }));
+  const gmax = 40, gh = new Array(gmax + 1).fill(0);
+  for (const g of base.gaps) gh[Math.min(gmax, g)]++;
+  const gaps = gh.map((n, i) => ({ x: i === gmax ? gmax + '+' : i, v: base.gaps.length ? n / base.gaps.length : 0 }));
+  const strat = [];
+  for (let k = 0; k <= 15; k++) { const r = monteCarlo(pay, { skill, luck, waitK: k, plays: 20000 }); strat.push({ x: k, v: r.strategy.costPerWin, c: k === 0 ? '#2ff3dc' : '#ff3ea5' }); }
+  const best = strat.reduce((a, b) => (b.v < a.v ? b : a));
+  $('labOut').innerHTML = `
+    <div class="stats"><div class="stat"><b>${esc(money(base.costPerWin))}</b><span>cost per prize</span></div><div class="stat"><b>${esc((base.payout * 100).toFixed(0))}%</b><span>of revenue paid out</span></div><div class="stat"><b>${esc(best.x)}</b><span>best plays to wait</span></div></div>
+    <h3>Chance the next play is strong, after k plays without one</h3><div class="fig" id="f1"></div>
+    <p class="cap">Flat means independent draws: streaks tell you nothing. Rising means a counter or cycle: misses build toward a strong play. A wall at N means fixed.</p>
+    <h3>Gaps between strong plays</h3><div class="fig" id="f2"></div>
+    <p class="cap">A spike means a metronome (counter). A smear across 1..N means a shuffled cycle. A long decaying tail means dice.</p>
+    <h3>Your cost per prize if you only step in after k non-strong plays</h3><div class="fig" id="f3"></div>
+    <p class="cap">Teal is playing blind (k = 0). This is the operator's "watch for losing streaks" advice, priced out. It assumes you can see strangers' grips and only pay for your own plays.</p>`;
+  chart($('f1'), hz, { xlab: 'plays since last strong', ylab: 'P(strong next)', fmt: v => (v * 100).toFixed(0) + '%' });
+  chart($('f2'), gaps, { xlab: 'plays between strong grips', ylab: 'share', fmt: v => (v * 100).toFixed(0) + '%', color: '#2ff3dc' });
+  chart($('f3'), strat, { xlab: 'k (plays you wait)', ylab: '$ per prize', fmt: v => '$' + v.toFixed(0) });
+}
+
+// ---------------- tune UI ----------------
+const rng = (id, label, min, max, step, val, unit = '') => `<label class="f">${esc(label)} <output id="o-${id}">${esc(val)}${esc(unit)}</output><input type="range" id="t-${id}" min="${min}" max="${max}" step="${step}" value="${val}" data-unit="${unit}"></label>`;
+const sel = (id, label, opts, val) => `<label class="f">${esc(label)}<select id="t-${id}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${v == val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+function buildTune() {
+  const P = cur.payout;
+  $('tunePay').innerHTML = sel('mode', 'Mode', Object.entries(MODES).map(([k, v]) => [k, v.label]), P.mode)
+    + rng('N', 'N (cycle / 1-in-N)', 2, 30, 1, P.N)
+    + rng('guarantee', 'Guarantee after', 5, 50, 1, P.guarantee)
+    + rng('playCost', 'Price per play', 0.25, 5, 0.25, P.playCost, '$')
+    + rng('prizeCost', 'Prize cost', 0.5, 20, 0.5, P.prizeCost, '$')
+    + rng('payoutPct', 'Payout target', 5, 60, 1, P.payoutPct, '%')
+    + sel('resetOn', 'Counter resets when', [['strong', 'a strong play is given'], ['prize', 'a prize is detected']], P.resetOn);
+  $('tuneVolt').innerHTML = rng('pickupV', 'Pickup (grab)', 5, 48, 1, cur.pickupV, 'V') + rng('carryV', 'Carry', 5, 48, 1, cur.carryV, 'V')
+    + rng('strongV', 'Strong / bonus', 5, 48, 1, cur.strongV, 'V') + rng('holdTime', 'Strength time', 0, 3, 0.1, cur.holdTime, 's');
+  $('tunePhys').innerHTML = sel('prongs', 'Claw', [[3, '3-prong'], [2, '2-prong']], cur.prongs)
+    + rng('openAngle', 'Claw opening', 0.6, 1.3, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 0.8, 1.4, 0.05, cur.prongLen, '×')
+    + rng('dropLimit', 'Drop-depth limit', 0.5, 0.8, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
+    + rng('gantryAccel', 'Gantry jerk', 0.5, 6, 0.1, cur.gantryAccel, ' m/s²') + rng('chuteLip', 'Chute guard', 0.01, 0.18, 0.01, cur.chuteLip, ' m')
+    + rng('fabricGrip', 'Fabric grip', 0.3, 1.5, 0.05, cur.fabricGrip, '×') + rng('timer', 'Game timer', 5, 60, 1, cur.timer, 's')
+    + sel('controls', 'Controls', [['joystick', 'Joystick'], ['oneshot', 'Two-button one-shot']], cur.controls)
+    + sel('shelf', 'Display shelf', [['', 'none'], ['1', 'yes']], cur.shelf ? '1' : '');
+  $('tuneTypes').innerHTML = PRIZE_KEYS.map(k => `<label title="${esc(PRIZES[k].note)}"><input type="checkbox" value="${k}" ${cur.prize.types.includes(k) ? 'checked' : ''}> ${esc(PRIZES[k].label)}</label>`).join('');
+  $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, k]), cur.prize.size) + rng('count', 'How many', 4, 28, 1, cur.prize.count)
+    + sel('packing', 'Packing', [['loose', 'Loose'], ['tight', 'Tight-packed']], cur.prize.packing);
+  document.querySelectorAll('#p-tune input[type=range]').forEach(i => i.addEventListener('input', () => { $('o-' + i.id.slice(2)).textContent = i.value + i.dataset.unit; }));
+  const mn = () => { $('modeNote').textContent = MODES[$('t-mode').value].short; };
+  $('t-mode').addEventListener('change', mn); mn();
+}
+function readTune() {
+  const v = (id) => $('t-' + id).value, n = (id) => +v(id);
+  const m = mk({});
+  Object.assign(m, cur);
+  m.payout = { ...cur.payout, mode: v('mode'), N: n('N'), guarantee: n('guarantee'), playCost: n('playCost'), prizeCost: n('prizeCost'), payoutPct: n('payoutPct'), resetOn: v('resetOn') };
+  for (const k of ['pickupV', 'carryV', 'strongV', 'holdTime', 'openAngle', 'prongLen', 'dropLimit', 'gantrySpeed', 'gantryAccel', 'chuteLip', 'fabricGrip', 'timer']) m[k] = n(k);
+  m.prongs = n('prongs'); m.controls = v('controls'); m.shelf = !!v('shelf');
+  const types = [...document.querySelectorAll('#tuneTypes input:checked')].map(i => i.value);
+  m.prize = { types: types.length ? types : ['bear'], size: v('size'), count: n('count'), packing: v('packing') };
+  return m;
+}
+
+// ---------------- input ----------------
+function bindInput() {
+  const pad = $('pad'), knob = $('knob');
+  let pid = null;
+  const setPad = (e) => {
+    const r = pad.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let dx = (e.clientX - cx) / (r.width / 2), dy = (e.clientY - cy) / (r.height / 2);
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    padV = { x: Math.abs(dx) > 0.2 ? dx : 0, z: Math.abs(dy) > 0.2 ? dy : 0 };
+    knob.style.transform = `translate(${dx * 32}px,${dy * 32}px)`;
+  };
+  pad.addEventListener('pointerdown', (e) => { pid = e.pointerId; pad.setPointerCapture(pid); setPad(e); audio(); e.preventDefault(); });
+  pad.addEventListener('pointermove', (e) => { if (e.pointerId === pid) setPad(e); });
+  const up = (e) => { if (e.pointerId !== pid) return; pid = null; padV = { x: 0, z: 0 }; knob.style.transform = ''; };
+  pad.addEventListener('pointerup', up); pad.addEventListener('pointercancel', up);
+  for (const id of ['shotX', 'shotZ']) {
+    const b = $(id);
+    b.addEventListener('pointerdown', (e) => { audio(); if (sim.phase === 'idle') coin(); shotHeld = id; b.setPointerCapture(e.pointerId); e.preventDefault(); });
+    const rel = () => { shotHeld = null; };
+    b.addEventListener('pointerup', rel); b.addEventListener('pointercancel', rel);
+  }
+  $('act').addEventListener('click', act);
+  addEventListener('keydown', (e) => {
+    if (e.target.closest('input,select')) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'enter') { e.preventDefault(); if (!e.repeat) { if (cur.controls === 'oneshot' && ['shotX', 'shotZ'].includes(sim.phase)) keys.add('hold'); else act(); } if (cur.controls === 'oneshot') keys.add('hold'); return; }
+    if (k === 'c') coin();
+    if (k === 'h') toggleReveal();
+    if ('12345'.includes(k)) view(Object.keys(VIEWS)[+k - 1]);
+    if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { e.preventDefault(); keys.add(k); }
+  });
+  addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === ' ' || e.key === 'Enter') keys.delete('hold'); });
+}
+let padV = { x: 0, z: 0 }, shotHeld = null;
+function readInput() {
+  let x = padV.x, z = padV.z;
+  if (keys.has('arrowleft') || keys.has('a')) x = -1;
+  if (keys.has('arrowright') || keys.has('d')) x = 1;
+  if (keys.has('arrowup') || keys.has('w')) z = -1;
+  if (keys.has('arrowdown') || keys.has('s')) z = 1;
+  input.x = x; input.z = z;
+  input.hold = cur.controls === 'oneshot' && (keys.has('hold') || (shotHeld === 'shotX' && sim.phase === 'shotX') || (shotHeld === 'shotZ' && sim.phase === 'shotZ'));
+  sim.input.x = x; sim.input.z = z; sim.input.hold = input.hold;
+  if (input.drop) { sim.input.drop = true; input.drop = false; }
+  if (hum && ac) {
+    const sp = Math.hypot(sim.gv.x, sim.gv.z) + (['drop', 'rise'].includes(sim.phase) ? 0.15 : 0);
+    hum.g.gain.setTargetAtTime(Math.min(0.05, sp * 0.25), ac.currentTime, 0.05);
+    hum.o.frequency.setTargetAtTime(60 + sp * 220, ac.currentTime, 0.05);
+  }
+}
+
+function view(name) { ren.view(name); document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name)); }
+function toggleReveal() { reveal = !reveal; $('hand').classList.toggle('on', reveal); $('revealBtn').textContent = reveal ? "Hide the machine's hand" : "Show the machine's hand"; }
+
+// ---------------- boot ----------------
+async function boot() {
+  await R.init();
+  ren = new Renderer($('gl'));
+  sim = new Sim(R);
+  const stage = $('stage');
+  const fit = () => ren.resize(stage.clientWidth, stage.clientHeight);
+  new ResizeObserver(fit).observe(stage); fit();
+  $('views').innerHTML = Object.entries(VIEWS).map(([k, v], i) => `<button data-v="${k}" class="${i ? '' : 'on'}">${esc(v.label)}</button>`).join('');
+  $('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) view(b.dataset.v); });
+  $('cards').innerHTML = PRESETS.map(p => `<button class="card" data-id="${p.id}"><b>${esc(p.name)}</b><span class="tag">${esc(p.tag)}</span><p>${esc(p.blurb)}</p></button>`).join('');
+  $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c || sim.phase !== 'idle') return; const p = PRESETS.find(x => x.id === c.dataset.id); loadMachine(p.m, p); $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); });
+  $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
+  $('revealBtn').addEventListener('click', toggleReveal);
+  $('crowd5').addEventListener('click', () => crowd(5)); $('crowd1').addEventListener('click', () => crowd(1));
+  $('labIn').innerHTML = rng('Skill', 'Skill: P(win | strong grip)', 5, 100, 1, 55, '%').replace(/t-Skill/g, 'labSkill').replace('o-Skill', 'o-labSkill') + rng('Luck', 'Luck: P(win | weak grip)', 0, 30, 1, 3, '%').replace(/t-Luck/g, 'labLuck').replace('o-Luck', 'o-labLuck');
+  for (const id of ['labSkill', 'labLuck']) $(id).addEventListener('input', () => { $('o-' + id).textContent = $(id).value + '%'; });
+  $('runLab').addEventListener('click', runLab);
+  bindInput();
+  let startId = 'trainer'; try { startId = localStorage.getItem('ct-machine') || 'trainer'; } catch {}
+  const p0 = PRESETS.find(p => p.id === startId) || PRESETS[0];
+  loadMachine(p0.m, p0);
+  $('loading').remove();
+  let last = performance.now();
+  const loop = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    readInput();
+    sim.step(dt);
+    handleEvents();
+    ren.sync(sim, input);
+    hud();
+    ren.frame();
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine };
+}
+boot().catch(err => { const l = $('loading'); if (l) l.innerHTML = `<div>Couldn't start<small>${esc(err.message || err)}</small></div>`; console.error(err); });
+}
