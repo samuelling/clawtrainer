@@ -25,7 +25,7 @@ function audio() { snd.unlock(); }
 function loadMachine(m, meta) {
   cur = JSON.parse(JSON.stringify(m)); preset = meta;
   sim.build(cur);
-  ren.buildClaw(sim); ren.setCabinet(cur); ren.setNeighbors(place); ren.clearPlush();
+  ren.buildClaw(sim); ren.setCabinet(cur); ren.setMarquee(meta.name.replace(/^Custom: /, '')); ren.setNeighbors(place); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
   eng = new Engine(cur.payout);
   snd.setStyle(cur.music || 'arcade');

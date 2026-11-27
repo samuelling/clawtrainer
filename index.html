@@ -7,14 +7,14 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23ff3ea5%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Dela+Gothic+One&family=Rampart+One&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: arcade-floor confident, a little cheeky, honest about the odds.
    IDEA: the page is the cabinet: neon-trimmed glass box on top, the operator's service menu below.
    PICTURE: a live 3D claw machine you play, orbit and rig.
    COLOUR and TYPE: night-purple floor, hot-pink neon, teal trim; Bungee signage over Atkinson Hyperlegible.
    LAYOUT: stage first (sticky beside the menu on wide screens), tabs for machines, tuning, stats, lab, explainer. */
-:root{color-scheme:dark;--bg:#0d0716;--panel:#170d24;--panel2:#20132f;--line:#33214a;--ink:#f3eaff;--dim:#b7a6cf;--pink:#ff3ea5;--teal:#2ff3dc;--gold:#ffd23f;--red:#ff4d6d}
+:root{--hdr:clamp(64px,9vw,92px);color-scheme:dark;--bg:#0d0716;--panel:#170d24;--panel2:#20132f;--line:#33214a;--ink:#f3eaff;--dim:#b7a6cf;--pink:#ff3ea5;--teal:#2ff3dc;--gold:#ffd23f;--red:#ff4d6d}
 :root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
@@ -22,12 +22,32 @@ h1,h2,h3,.sign{font-family:Bungee,Impact,sans-serif;font-weight:400;line-height:
 a{color:var(--teal)}
 button,select,input{font:inherit;color:inherit}
 button{cursor:pointer}
-.bar{display:flex;align-items:center;gap:12px;padding:10px max(2vw,12px);border-bottom:1px solid var(--line);background:linear-gradient(90deg,#1b0c2a,#0d0716)}
-.bar h1{font-size:22px;margin:0;color:#ffd1ec;text-shadow:0 0 12px var(--pink)}
-.bar .mach{margin-left:auto;font-size:14px;color:var(--dim);text-align:right}
-.bar .mach b{color:var(--ink);display:block;font-size:15px}
+.bar{--hdr:clamp(64px,9vw,92px);display:flex;align-items:center;gap:12px;min-height:var(--hdr);box-sizing:border-box;padding:clamp(12px,1.6vw,18px) max(2vw,12px) 8px;border-bottom:3px solid #ffe600;position:relative;z-index:3;
+  background:repeating-conic-gradient(from 0deg at 18% 120%,#2a0838 0 6deg,#14041f 6deg 12deg),#14041f;box-shadow:0 3px 0 #ff3ea5,0 6px 0 #2ff3dc}
+/* GAME-CENTER SIGNAGE: fat Japanese display face, every letter its own candy colour, dark keyline,
+   white + pink 3D extrusion, tilted, with a katakana tagline and a starburst — Akihabara-loud. */
+.logo{margin:0;display:flex;flex-direction:column;align-items:flex-start;transform:rotate(-2.5deg) skewX(-7deg);transform-origin:left center;line-height:.92;position:relative;z-index:1}
+.logo .word{font-family:"Dela Gothic One",Bungee,Impact,sans-serif;font-weight:400;font-size:clamp(28px,5.4vw,56px);letter-spacing:.01em;white-space:nowrap}
+.logo .word span{display:inline-block;color:var(--c);-webkit-text-stroke:clamp(1.5px,.25vw,3px) #1a0630;
+  text-shadow:0 2px 0 #fff,1px 3px 0 #fff,2px 5px 0 #1a0630,3px 7px 0 #ff3ea5,4px 9px 0 #1a0630,0 0 22px rgba(255,62,165,.55);
+  animation:hop 2.6s cubic-bezier(.3,1.6,.5,1) infinite;animation-delay:calc(var(--i)*.09s)}
+.logo .kana{font-family:"Dela Gothic One",sans-serif;font-size:clamp(11px,1.5vw,16px);color:#ffe600;-webkit-text-stroke:.6px #1a0630;letter-spacing:.12em;margin:4px 0 0 4px;
+  text-shadow:1px 1px 0 #c2002f,2px 2px 0 #1a0630;transform:skewX(4deg)}
+.burst{position:relative;flex:none;display:grid;place-items:center;width:clamp(48px,6.5vw,70px);aspect-ratio:1;font-family:"Dela Gothic One",sans-serif;font-size:clamp(9px,1.15vw,13px);line-height:1;color:#c2002f;text-align:center;transform:rotate(12deg);
+  background:#ffe600;clip-path:polygon(50% 0,59% 15%,75% 7%,77% 24%,93% 25%,86% 41%,100% 50%,86% 59%,93% 75%,77% 76%,75% 93%,59% 85%,50% 100%,41% 85%,25% 93%,23% 76%,7% 75%,14% 59%,0 50%,14% 41%,7% 25%,23% 24%,25% 7%,41% 15%);animation:throb 1.2s ease-in-out infinite}
+@keyframes hop{0%,62%,100%{transform:translateY(0)}70%{transform:translateY(-14%) rotate(-4deg)}80%{transform:translateY(2%)}}
+@keyframes throb{0%,100%{transform:rotate(12deg) scale(1)}50%{transform:rotate(6deg) scale(1.1)}}
+.bar .mach{margin-left:auto;font-size:13px;color:#ffd1ec;text-align:right;position:relative;z-index:1}
+.bar .mach b{display:block;font-family:"Dela Gothic One",Bungee,sans-serif;font-weight:400;font-size:clamp(17px,2.7vw,30px);line-height:1.05;color:#ffe600;-webkit-text-stroke:1.2px #c2002f;
+  text-shadow:2px 2px 0 #fff,4px 4px 0 #1a0630,0 0 16px rgba(255,230,0,.45);transform:skewX(-8deg);margin-bottom:2px}
+.pane h2{font-family:"Dela Gothic One",Bungee,sans-serif;font-weight:400;font-size:clamp(24px,3vw,32px);line-height:1.1;letter-spacing:.01em;
+  background-image:linear-gradient(180deg,#fffbd0 0%,#ffe600 30%,#ffb000 58%,#ff3ea5 80%,#d4007a 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#ffe600;-webkit-text-stroke:1.2px #1a0630;
+  filter:drop-shadow(2px 2px 0 #fff) drop-shadow(3px 3px 0 #1a0630) drop-shadow(0 0 10px rgba(255,62,165,.5));transform:skewX(-6deg);transform-origin:left;display:inline-block}
+.pane h3{color:#ffe600;text-shadow:2px 2px 0 #c2002f}
+@media(max-width:640px){.burst{display:none}.logo .word{font-size:clamp(24px,7.4vw,40px)}.bar .mach{font-size:11px}}
+@media(prefers-reduced-motion:reduce){.logo .word span,.burst{animation:none}}
 main{display:grid;grid-template-columns:minmax(0,1fr)}
-@media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 430px}.stage{position:sticky;top:0;height:calc(100vh - 54px)!important}.side{height:calc(100vh - 54px);overflow:auto;border-left:1px solid var(--line)}}
+@media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 430px}.stage{position:sticky;top:0;height:calc(100vh - var(--hdr))!important}.side{height:calc(100vh - var(--hdr));overflow:auto;border-left:1px solid var(--line)}}
 .stage{position:relative;height:min(74vh,760px);min-height:420px;background:#0d0716;touch-action:none;user-select:none;-webkit-user-select:none}
 #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
 .hud{position:absolute;pointer-events:none;font-size:14px}
@@ -59,7 +79,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 .big{width:104px;height:104px;border-radius:50%;border:0;font-family:Bungee;font-size:15px;line-height:1.1;color:#fff;background:radial-gradient(circle at 40% 35%,#ff7a95,#ff2d55 55%,#a0102c);box-shadow:0 0 0 4px rgba(255,45,85,.25),0 0 28px rgba(255,45,85,.55)}
 .big.coin{background:radial-gradient(circle at 40% 35%,#ffe680,#ffb800 55%,#a06a00);box-shadow:0 0 0 4px rgba(255,210,63,.25),0 0 28px rgba(255,210,63,.45);color:#2a1700}
 .big:disabled{filter:grayscale(.8) brightness(.6)}
-.payout{position:absolute;left:50%;top:13%;transform:translateX(-50%);font-family:Bungee;font-size:clamp(26px,6vw,46px);line-height:1;color:#ffe680;text-shadow:0 0 18px #ffb800,0 0 3px #fff;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .25s}
+.payout{position:absolute;left:50%;top:13%;transform:translateX(-50%) rotate(-4deg);font-family:"Dela Gothic One",Bungee,sans-serif;font-size:clamp(30px,7vw,58px);line-height:1;color:#ffe600;-webkit-text-stroke:2px #c2002f;text-shadow:3px 3px 0 #fff,6px 6px 0 #1a0630,0 0 24px #ffb800;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .25s}
 .payout.on{opacity:1;animation:pp .5s ease-in-out infinite alternate}
 @keyframes pp{from{transform:translateX(-50%) scale(.96)}to{transform:translateX(-50%) scale(1.05)}}
 .tally{display:none;margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:8px 12px;font-size:13px}
@@ -130,7 +150,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}</script>
 </head>
 <body>
-<header class="bar"><h1>ClawTrainer</h1><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
+<header class="bar"><h1 class="logo" aria-label="ClawTrainer"><span class="word" aria-hidden="true"><span style="--c:#ff3ea5;--i:0">C</span><span style="--c:#ffe600;--i:1">L</span><span style="--c:#2ff3dc;--i:2">A</span><span style="--c:#ff8a00;--i:3">W</span><span style="--c:#b06bff;--i:4">T</span><span style="--c:#ff3ea5;--i:5">R</span><span style="--c:#7dff5a;--i:6">A</span><span style="--c:#ffe600;--i:7">I</span><span style="--c:#2ff3dc;--i:8">N</span><span style="--c:#ff4d6d;--i:9">E</span><span style="--c:#ff8a00;--i:10">R</span></span><span class="kana" aria-hidden="true">★ クレーンゲーム道場 ★</span></h1><div class="burst" aria-hidden="true">景品<br>ゲット!</div><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
 <main>
 <section class="stage" id="stage">
   <canvas id="gl"></canvas>

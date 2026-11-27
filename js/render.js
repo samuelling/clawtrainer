@@ -47,6 +47,37 @@ function noiseTex(size, scale = 1) {
   }, false);
 }
 
+// Akihabara-style sign: sunburst rays, rainbow letters with a white + ink keyline, 3D extrusion,
+// katakana strapline and blinking bulbs. Drawn to a canvas texture on the cabinet's canopy.
+function drawMarquee(g, w, h, title) {
+  g.save(); g.clearRect(0, 0, w, h);
+  const bg = g.createLinearGradient(0, 0, 0, h); bg.addColorStop(0, '#ff2d8a'); bg.addColorStop(1, '#7a0a7c'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.translate(w / 2, h * 1.25);
+  for (let i = 0; i < 36; i++) { g.rotate(Math.PI / 18); g.fillStyle = i % 2 ? 'rgba(255,230,0,.28)' : 'rgba(255,255,255,.08)'; g.beginPath(); g.moveTo(0, 0); g.lineTo(-90, -w); g.lineTo(90, -w); g.closePath(); g.fill(); }
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  // bulbs round the edge
+  for (let x = 14; x < w; x += 28) for (const y of [10, h - 10]) { g.fillStyle = (x / 28 | 0) % 2 ? '#fff6b0' : '#ffe600'; g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
+  const text = String(title).toUpperCase(), cols = ['#ffe600', '#2ff3dc', '#ffffff', '#7dff5a', '#ff8a00', '#b9f2ff'];
+  let fs = 132; const face = (px) => `400 ${px}px "Dela Gothic One", Bungee, Impact, sans-serif`;
+  g.font = face(fs); while (g.measureText(text).width > w * 0.9 && fs > 40) g.font = face(fs -= 4);
+  const tw = g.measureText(text).width; let x = (w - tw) / 2; const y = h * 0.56;
+  g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.save(); g.translate(w / 2, y); g.transform(1, 0, -0.14, 1, 0, 0); g.rotate(-0.03); g.translate(-w / 2, -y);
+  [...text].forEach((ch, i) => {
+    const cw = g.measureText(ch).width, dy = (i % 2 ? -1 : 1) * fs * 0.03;
+    for (let k = 9; k > 0; k--) { g.fillStyle = k > 6 ? '#1a0630' : '#ff3ea5'; g.fillText(ch, x + k * 1.1, y + dy + k * 1.3); } // extrusion
+    g.lineWidth = fs * 0.2; g.strokeStyle = '#ffffff'; g.strokeText(ch, x, y + dy);
+    g.lineWidth = fs * 0.09; g.strokeStyle = '#1a0630'; g.strokeText(ch, x, y + dy);
+    g.fillStyle = cols[i % cols.length]; g.fillText(ch, x, y + dy);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.save(); g.beginPath(); g.rect(x, y + dy - fs * 0.5, cw, fs * 0.22); g.clip(); g.fillText(ch, x, y + dy); g.restore(); // shine
+    x += cw;
+  });
+  g.restore();
+  g.font = '400 30px "Dela Gothic One", sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = '#1a0630';
+  const kana = '★ クレーンゲーム ★ 景品ゲット！ ★'; g.strokeText(kana, w / 2, h * 0.14 + 18); g.fillStyle = '#ffe600'; g.fillText(kana, w / 2, h * 0.14 + 18);
+  g.restore();
+}
+
 export class Renderer {
   constructor(canvas) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -238,13 +269,9 @@ export class Renderer {
     const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.2, D + 0.12, 4, 0.02), pinkShell);
     canopy.position.set(0, TOP + 0.2, 0); g.add(canopy);
     this.lid = [canopy];
-    const mq = canvasTex(1024, 192, (c, w, h) => {
-      c.fillStyle = '#1a0b24'; c.fillRect(0, 0, w, h);
-      c.font = '700 118px Bungee, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.shadowColor = '#ff3ea5'; c.shadowBlur = 26; c.fillStyle = '#ffd1ec'; c.fillText('CLAWTRAINER', w / 2, h / 2 + 6);
-    });
+    const mq = canvasTex(1024, 256, (c, w, h) => drawMarquee(c, w, h, this.marqueeTitle || 'CLAWTRAINER'));
     this.marqueeTex = mq;
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.06, 0.15 * Math.min(1.4, W / 0.8)), new THREE.MeshStandardMaterial({ map: mq, emissive: 0xffffff, emissiveMap: mq, emissiveIntensity: 1.6 }));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.06, 0.19 * Math.min(1.4, W / 0.8)), new THREE.MeshStandardMaterial({ map: mq, emissive: 0xffffff, emissiveMap: mq, emissiveIntensity: 1.6 }));
     sign.position.set(0, TOP + 0.2, D / 2 + 0.062); g.add(sign); this.lid.push(sign);
     // LED strip under canopy
     const led = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.01, 0.05), this._neon(0xffffff, 1.4)); led.position.set(0, TOP + 0.09, 0.05); g.add(led);
@@ -274,6 +301,14 @@ export class Renderer {
     this.bridge = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, 0.018, 0.03), metal); this.bridge.position.y = TOP + 0.06; g.add(this.bridge);
     // a mini crane bank is stacked two high: a second row of minis under this one
     if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: -0.6, hue: TEAL, types: this.stock?.types, size: this.stock?.size, lower: true, seed: 11 }));
+  }
+
+  // game-centre sign on the canopy: the machine's name, garish
+  setMarquee(title) {
+    this.marqueeTitle = title;
+    const draw = () => { const t = this.marqueeTex, c = t.image; drawMarquee(c.getContext('2d'), c.width, c.height, this.marqueeTitle); t.needsUpdate = true; };
+    draw();
+    if (document.fonts && !this._fontsAsked) { this._fontsAsked = true; Promise.all([document.fonts.load('100px "Dela Gothic One"', 'ABCクレーンゲーム景品ゲット'), document.fonts.load('100px "Rampart One"', 'ABC')]).then(() => draw(), () => {}); }
   }
 
   setCabinet(m) {
