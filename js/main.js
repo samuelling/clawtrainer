@@ -113,6 +113,14 @@ function endPlay(res) {
 
 // ---------------- HUD ----------------
 function hud() {
+  const tl = ['aim', 'shotX', 'shotZ'].includes(sim.phase) ? Math.max(0, Math.ceil(sim.timeLeft)) : 0;
+  ren.setLCD(String(tl).padStart(2, '0'), 'CR ' + (sim.phase === 'idle' ? 0 : 1));
+  if (ren.renderer.xr.isPresenting) {
+    const hot = $('payout').classList.contains('on');
+    const l1 = hot ? $('payout').textContent : (PHASE[sim.phase] || sim.phase) + (tl ? '  ' + tl + 's' : '');
+    const l2 = payHud ? `${$('tFail').textContent} failed in a row · ${$('tSince').textContent} since payout` : sim.phase === 'idle' ? 'Trigger or quick pinch: coin' : 'Stick or pinch-drag: move · trigger: drop';
+    ren.setBoard(l1, l2, hot);
+  }
   $('phase').textContent = PHASE[sim.phase] || sim.phase;
   $('timer').textContent = ['aim', 'shotX', 'shotZ'].includes(sim.phase) ? Math.max(0, sim.timeLeft).toFixed(0) + 's' : '';
   if (!reveal) return;
@@ -262,7 +270,7 @@ function buildTune() {
   $('tuneVolt').innerHTML = rng('pickupV', 'Pickup (grab)', 5, 48, 1, cur.pickupV, 'V') + rng('carryV', 'Carry', 5, 48, 1, cur.carryV, 'V')
     + rng('strongV', 'Strong / bonus', 5, 48, 1, cur.strongV, 'V') + rng('holdTime', 'Strength time', 0, 3, 0.1, cur.holdTime, 's');
   $('tunePhys').innerHTML = sel('prongs', 'Claw', [[3, '3-prong'], [2, '2-prong']], cur.prongs)
-    + rng('openAngle', 'Claw opening', 0.6, 1.3, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 0.8, 1.4, 0.05, cur.prongLen, '×')
+    + rng('openAngle', 'Claw opening', 0.6, 1.2, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 1.0, 1.8, 0.05, cur.prongLen, '×')
     + rng('dropLimit', 'Drop-depth limit', 0.5, 0.8, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
     + rng('gantryAccel', 'Gantry jerk', 0.5, 6, 0.1, cur.gantryAccel, ' m/s²') + rng('chuteLip', 'Chute guard', 0.01, 0.18, 0.01, cur.chuteLip, ' m')
     + rng('fabricGrip', 'Fabric grip', 0.3, 1.5, 0.05, cur.fabricGrip, '×') + rng('timer', 'Game timer', 5, 60, 1, cur.timer, 's')
@@ -316,6 +324,7 @@ function bindInput() {
     if (k === 'c') coin();
     if (k === 'h') toggleReveal();
     if (k === 'p') togglePay();
+    if (k === 'v') cycleStereo();
     if ('12345'.includes(k)) view(Object.keys(VIEWS)[+k - 1]);
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { e.preventDefault(); keys.add(k); }
   });
@@ -328,6 +337,8 @@ function readInput() {
   if (keys.has('arrowright') || keys.has('d')) x = 1;
   if (keys.has('arrowup') || keys.has('w')) z = -1;
   if (keys.has('arrowdown') || keys.has('s')) z = 1;
+  const xr = ren.renderer.xr.isPresenting ? xrInput() : null;
+  if (xr && (xr.x || xr.z)) { x = xr.x; z = xr.z; }
   input.x = x; input.z = z;
   input.hold = cur.controls === 'oneshot' && (keys.has('hold') || (shotHeld === 'shotX' && sim.phase === 'shotX') || (shotHeld === 'shotZ' && sim.phase === 'shotZ'));
   sim.input.x = x; sim.input.z = z; sim.input.hold = input.hold;
@@ -341,6 +352,75 @@ function readInput() {
 
 function view(name) { ren.view(name); document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name)); }
 function toggleReveal() { reveal = !reveal; $('hand').classList.toggle('on', reveal); $('revealBtn').textContent = reveal ? "Hide the machine's hand" : "Show the machine's hand"; }
+
+// ---------------- VR / stereo ----------------
+const STEREO = ['off', 'sbs', 'cross', 'anaglyph'], STL = { off: 'off', sbs: 'side-by-side', cross: 'cross-eyed', anaglyph: 'red-cyan' };
+function cycleStereo() {
+  const m = STEREO[(STEREO.indexOf(ren.stereoMode) + 1) % STEREO.length];
+  ren.setStereo(m);
+  $('stBtn').textContent = 'Stereo: ' + STL[m];
+  $('stage').classList.toggle('st', m !== 'off');
+  $('gyBtn').hidden = m === 'off' || !('DeviceOrientationEvent' in window) || !matchMedia('(pointer:coarse)').matches;
+  if (m === 'off' && ren.gyro) { ren.setGyro(false); $('gyBtn').textContent = 'Gyro look: off'; }
+}
+async function toggleGyro() {
+  if (ren.gyro) { ren.setGyro(false); $('gyBtn').textContent = 'Gyro look: off'; return; }
+  try { if (typeof DeviceOrientationEvent.requestPermission === 'function' && (await DeviceOrientationEvent.requestPermission()) !== 'granted') throw 0; }
+  catch { toast('No motion access', 'This view can\'t read the phone\'s motion sensors here. Open it at linglab.org/clawtrainer in Safari.'); return; }
+  ren.setGyro(true); $('gyBtn').textContent = 'Gyro look: on';
+}
+async function setupVR() {
+  if (!navigator.xr) return;
+  let ok = false; try { ok = await navigator.xr.isSessionSupported('immersive-vr'); } catch {}
+  if (!ok) return;
+  const b = $('vrBtn'); b.hidden = false;
+  b.addEventListener('click', async () => {
+    if (ren.renderer.xr.isPresenting) { ren.renderer.xr.getSession()?.end(); return; }
+    audio();
+    try {
+      const sess = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'hand-tracking'] });
+      await ren.renderer.xr.setSession(sess);
+      b.textContent = 'Exit VR';
+      sess.addEventListener('end', () => { b.textContent = 'Enter VR'; });
+    } catch (err) { toast('VR unavailable', esc(err.message || err)); }
+  });
+  // pinch-and-drag (hands / transient pointers) and trigger taps
+  for (let i = 0; i < 2; i++) {
+    const c = ren.renderer.xr.getController(i); ren.rig.add(c);
+    c.addEventListener('selectstart', () => { xrPinch[i] = { x: c.position.x, z: c.position.z, t: performance.now(), moved: 0 }; });
+    c.addEventListener('selectend', () => { const p = xrPinch[i]; xrPinch[i] = null; if (p && p.moved < 0.02 && performance.now() - p.t < 450) act(); });
+    xrCtl[i] = c;
+  }
+}
+const xrPinch = [null, null], xrCtl = [], xrPrev = { trig: [false, false], turn: false };
+function xrInput() {
+  const sess = ren.renderer.xr.getSession(); if (!sess) return null;
+  let x = 0, z = 0;
+  let k = 0;
+  for (const src of sess.inputSources) {
+    const gp = src.gamepad; const i = k++;
+    if (gp) {
+      const ax = gp.axes.length >= 4 ? [gp.axes[2], gp.axes[3]] : [gp.axes[0] || 0, gp.axes[1] || 0];
+      if (src.handedness === 'right' && Math.abs(ax[0]) > 0.75 && Math.abs(ax[1]) < 0.5) { // snap-turn around the cabinet
+        if (!xrPrev.turn) { const a = -Math.sign(ax[0]) * Math.PI / 6, r = ren.rig, cx = 0, cz = 0, dx = r.position.x - cx, dz = r.position.z - cz;
+          r.position.x = cx + dx * Math.cos(a) + dz * Math.sin(a); r.position.z = cz - dx * Math.sin(a) + dz * Math.cos(a); r.rotation.y += a; xrPrev.turn = true; }
+      } else {
+        if (src.handedness === 'right') xrPrev.turn = false;
+        if (Math.abs(ax[0]) > 0.15 || Math.abs(ax[1]) > 0.15) { x = ax[0]; z = ax[1]; }
+      }
+      const trig = !!gp.buttons[0]?.pressed;
+      if (trig && !xrPrev.trig[i % 2] && src.targetRayMode !== 'transient-pointer') act();
+      xrPrev.trig[i % 2] = trig;
+    }
+  }
+  xrPinch.forEach((p, i) => { // drag a pinch: hand movement steers the gantry
+    if (!p) return; const c = xrCtl[i]; const dx = c.position.x - p.x, dz = c.position.z - p.z; p.moved = Math.max(p.moved, Math.hypot(dx, dz));
+    const cs = Math.cos(-ren.rig.rotation.y), sn = Math.sin(-ren.rig.rotation.y);
+    const wx = dx * cs - dz * sn, wz = dx * sn + dz * cs;
+    if (Math.hypot(wx, wz) > 0.012) { x = Math.max(-1, Math.min(1, wx / 0.05)); z = Math.max(-1, Math.min(1, wz / 0.05)); }
+  });
+  return { x, z };
+}
 
 // ---------------- boot ----------------
 async function boot() {
@@ -358,6 +438,9 @@ async function boot() {
   $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
   $('payBtn').addEventListener('click', togglePay);
+  $('stBtn').addEventListener('click', cycleStereo);
+  $('gyBtn').addEventListener('click', toggleGyro);
+  setupVR();
   $('crowd5').addEventListener('click', () => crowd(5)); $('crowd1').addEventListener('click', () => crowd(1));
   $('labIn').innerHTML = rng('Skill', 'Skill: P(win | strong grip)', 5, 100, 1, 55, '%').replace(/t-Skill/g, 'labSkill').replace('o-Skill', 'o-labSkill') + rng('Luck', 'Luck: P(win | weak grip)', 0, 30, 1, 3, '%').replace(/t-Luck/g, 'labLuck').replace('o-Luck', 'o-labLuck');
   for (const id of ['labSkill', 'labLuck']) $(id).addEventListener('input', () => { $('o-' + id).textContent = $(id).value + '%'; });
@@ -368,7 +451,7 @@ async function boot() {
   loadMachine(p0.m, p0);
   $('loading').remove();
   let last = performance.now();
-  const loop = (now) => {
+  const loop = (now = performance.now()) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     readInput();
     sim.step(dt);
@@ -376,9 +459,8 @@ async function boot() {
     ren.sync(sim, input);
     hud();
     ren.frame();
-    requestAnimationFrame(loop);
   };
-  requestAnimationFrame(loop);
+  ren.renderer.setAnimationLoop(loop); // drives both normal frames and XR frames
   window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine };
 }
 boot().catch(err => { const l = $('loading'); if (l) l.innerHTML = `<div>Couldn't start<small>${esc(err.message || err)}</small></div>`; console.error(err); });

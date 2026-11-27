@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
 import { PRIZES } from './specs.js';
 import { CAB, CHUTE } from './sim.js';
 
@@ -48,6 +49,14 @@ export class Renderer {
     scene.environmentIntensity = 0.28;
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.02, 20);
     this.camera.position.set(...VIEWS.front.pos);
+    // XR rig: in a headset you stand on the arcade floor in front of a life-size cabinet
+    this.rig = new THREE.Group(); scene.add(this.rig); this.rig.add(this.camera);
+    r.xr.enabled = true; r.xr.setReferenceSpaceType('local-floor');
+    r.xr.addEventListener('sessionstart', () => { this._saved = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.rig.position.set(0, -0.67, 0.95); this.rig.rotation.set(0, 0, 0); this.board.visible = true; });
+    r.xr.addEventListener('sessionend', () => { this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); if (this._saved) { this.camera.position.copy(this._saved.p); this.camera.quaternion.copy(this._saved.q); } this.board.visible = false; this.controls.update(); });
+    // stereo without a headset: side-by-side (phone viewer), cross-eyed, or red-cyan anaglyph
+    this.stereoMode = 'off'; this.stereoCam = new THREE.StereoCamera(); this.stereoCam.eyeSep = 0.064;
+    this.anaglyph = null; this.gyro = null;
     const oc = this.controls = new OrbitControls(this.camera, canvas);
     oc.target.copy(TARGET); oc.enableDamping = true; oc.dampingFactor = 0.08;
     oc.minDistance = 0.55; oc.maxDistance = 2.4; oc.maxPolarAngle = Math.PI * 0.53; oc.minPolarAngle = 0.02;
@@ -58,14 +67,17 @@ export class Renderer {
     this._lights();
     this._cabinet();
     this._claw();
+    this._lcd();
     this.plushMeshes = new Map();
     this.last = performance.now();
   }
 
   resize(w, h) {
+    this.size = [w, h];
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    this.camera.fov = w / h < 0.8 ? 62 : 44;
+    if (this.anaglyph) this.anaglyph.setSize(w, h), this.renderer.domElement.style.width = '', this.renderer.domElement.style.height = '';
+    this.camera.aspect = (this.stereoMode === 'sbs' || this.stereoMode === 'cross') ? (w / 2) / h : w / h;
+    this.camera.fov = this.camera.aspect < 0.8 ? 62 : 44;
     this.camera.updateProjectionMatrix();
   }
 
@@ -330,18 +342,104 @@ export class Renderer {
 
   flash() { this.chuteGlow.material.emissiveIntensity = 4; }
 
+  setStereo(mode) {
+    this.stereoMode = mode;
+    if (mode === 'anaglyph' && !this.anaglyph) {
+      this.anaglyph = new AnaglyphEffect(this.renderer, ...this.size);
+      this.anaglyph.eyeSep = 0.05;
+      this.renderer.domElement.style.width = ''; this.renderer.domElement.style.height = '';
+    }
+    const [w, h] = this.size; this.camera.aspect = (mode === 'sbs' || mode === 'cross') ? (w / 2) / h : w / h;
+    this.camera.fov = this.camera.aspect < 0.8 ? 62 : 44; this.camera.updateProjectionMatrix();
+  }
+
+  // phone gyro: look around from where you stand, like a head-mounted viewer
+  setGyro(on) {
+    if (this.gyro) { removeEventListener('deviceorientation', this.gyro.fn); this.gyro = null; this.controls.enabled = true; return false; }
+    if (!on) return false;
+    const E = new THREE.Euler(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), Z = new THREE.Vector3(0, 0, 1);
+    const g = { base: null, q: new THREE.Quaternion() };
+    g.fn = (e) => {
+      if (e.alpha == null) return;
+      const d = THREE.MathUtils.DEG2RAD, orient = (screen.orientation?.angle ?? window.orientation ?? 0) * d;
+      E.set(e.beta * d, e.alpha * d, -e.gamma * d, 'YXZ');
+      g.q.setFromEuler(E).multiply(q1).multiply(q0.setFromAxisAngle(Z, -orient));
+      if (!g.base) { // keep the current view direction as "straight ahead"
+        const yawNow = new THREE.Euler().setFromQuaternion(this.camera.quaternion, 'YXZ').y;
+        const yawDev = new THREE.Euler().setFromQuaternion(g.q, 'YXZ').y;
+        g.base = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawNow - yawDev);
+      }
+      this.camera.quaternion.copy(g.base).multiply(g.q);
+    };
+    addEventListener('deviceorientation', g.fn);
+    this.gyro = g; this.controls.enabled = false;
+    return true;
+  }
+
+  // little LCD on the control panel (credits / time), like the real cabinet's
+  _lcd() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.075, 0.028), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    m.position.set(0, -0.0745, CAB.D / 2 + 0.1155); m.rotation.x = -Math.PI / 2 + 0.18; this.cab.add(m);
+    this.lcd = { c, tex, last: '' };
+    // floating status board, shown in VR (no DOM there)
+    const bc = document.createElement('canvas'); bc.width = 1024; bc.height = 256;
+    const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace;
+    this.board = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.18), new THREE.MeshBasicMaterial({ map: bt, transparent: true, toneMapped: false }));
+    this.board.position.set(0, CAB.TOP + 0.44, CAB.D / 2 + 0.08); this.board.visible = false; this.scene.add(this.board);
+    this.boardC = { c: bc, tex: bt, last: '' };
+  }
+
+  setLCD(a, b) {
+    if (!this.lcd) this._lcd();
+    const key = a + '|' + b; if (key === this.lcd.last) return; this.lcd.last = key;
+    const g = this.lcd.c.getContext('2d');
+    g.fillStyle = '#0a2a6a'; g.fillRect(0, 0, 256, 96);
+    g.fillStyle = '#7fd2ff'; g.font = '700 44px ui-monospace, Menlo, monospace'; g.textBaseline = 'middle';
+    g.textAlign = 'left'; g.fillText(a, 14, 50); g.textAlign = 'right'; g.fillText(b, 242, 50);
+    this.lcd.tex.needsUpdate = true;
+  }
+
+  setBoard(line1, line2, hot) {
+    if (!this.lcd) this._lcd();
+    const key = line1 + '|' + line2 + '|' + hot; if (key === this.boardC.last) return; this.boardC.last = key;
+    const g = this.boardC.c.getContext('2d');
+    g.clearRect(0, 0, 1024, 256);
+    g.fillStyle = 'rgba(13,7,22,.82)'; g.beginPath(); g.roundRect(8, 8, 1008, 240, 36); g.fill();
+    g.strokeStyle = hot ? '#ffd23f' : '#ff3ea5'; g.lineWidth = 6; g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = hot ? '#ffe680' : '#ffd1ec'; g.font = '400 78px Bungee, Impact, sans-serif'; g.fillText(line1, 512, 92);
+    g.fillStyle = '#b7a6cf'; g.font = '700 46px "Atkinson Hyperlegible", sans-serif'; g.fillText(line2, 512, 186);
+    this.boardC.tex.needsUpdate = true;
+  }
+
   frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    if (this.flyTo && this.gyro) this.gyro.base = null;
     if (this.flyTo) {
       const f = this.flyTo; f.t = Math.min(1, f.t + dt * 2.2);
       const e = f.t < 0.5 ? 4 * f.t ** 3 : 1 - (-2 * f.t + 2) ** 3 / 2;
       this.camera.position.lerpVectors(f.from, f.to, e);
       if (f.t >= 1) this.flyTo = null;
     }
-    this.controls.update();
-    const above = this.camera.position.y > CAB.TOP + 0.12; // lift the lid for overhead looks
+    if (!this.gyro && !this.renderer.xr.isPresenting) this.controls.update();
+    else if (this.flyTo) this.camera.lookAt(TARGET);
+    const above = !this.renderer.xr.isPresenting && this.camera.position.y > CAB.TOP + 0.12; // lift the lid for overhead looks
     for (const m of this.lid) m.visible = !above;
-    this.renderer.render(this.scene, this.camera);
+    const r = this.renderer, m = this.stereoMode;
+    if (r.xr.isPresenting || m === 'off') r.render(this.scene, this.camera);
+    else if (m === 'anaglyph') { this.anaglyph.planeDistance = this.camera.position.distanceTo(TARGET); this.anaglyph.render(this.scene, this.camera); }
+    else { // side-by-side; cross-eyed swaps the eyes
+      this.camera.updateMatrixWorld();
+      this.camera.focus = this.camera.position.distanceTo(TARGET);
+      this.stereoCam.update(this.camera);
+      const [w, h] = this.size, L = m === 'cross' ? this.stereoCam.cameraR : this.stereoCam.cameraL, Rc = m === 'cross' ? this.stereoCam.cameraL : this.stereoCam.cameraR;
+      r.setScissorTest(true);
+      r.setScissor(0, 0, w / 2, h); r.setViewport(0, 0, w / 2, h); r.render(this.scene, L);
+      r.setScissor(w / 2, 0, w / 2, h); r.setViewport(w / 2, 0, w / 2, h); r.render(this.scene, Rc);
+      r.setScissorTest(false); r.setViewport(0, 0, w, h);
+    }
     return dt;
   }
 }

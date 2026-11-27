@@ -3,8 +3,8 @@
 
 export const DEFAULTS = {
   // claw hardware
-  prongs: 3, prongLen: 1, openAngle: 1.05, torque48: 0.15, springTorque: 0.12, headMass: 0.2,
-  tips: 'wire', linkStiff: 3, prongGrip: 1.2, gripMu: 1.2, softness: 14, iters: 12, prongDensity: 2600,
+  prongs: 3, prongLen: 1.45, openAngle: 1.0, torque48: 0.06, springTorque: 0.12, headMass: 0.2,
+  tips: 'wire', linkStiff: 3, prongGrip: 1.2, gripMu: 1.8, softness: 30, iters: 12, prongDensity: 2600,
   // coil voltages (the knobs in the service menu)
   pickupV: 40, carryV: 40, strongV: 48, closeTime: 0.7, holdTime: 0.4,
   // motion
@@ -31,13 +31,13 @@ export const mk = (over) => { const m = clone(DEFAULTS); for (const k in over) m
 export const PRESETS = [
   {
     id: 'trainer', name: 'Honest Crane', tag: 'Fair · 3-prong',
-    blurb: 'No payout control: every play gets the same 40V grip. Use it to learn aim, depth and where to grab.',
-    m: mk({ pickupV: 40, carryV: 40, payout: { mode: 'fair' } }),
+    blurb: 'No payout control: every play gets the same 44V grip. Use it to learn aim, depth and where to grab.',
+    m: mk({ pickupV: 44, carryV: 44, payout: { mode: 'fair' } }),
   },
   {
     id: 'neon', name: 'Neon Plush (1 in 6)', tag: 'Cycle · 2-prong',
     blurb: 'Modelled on the 2-prong cabinet in your photo, with the "1 out of 6" the operator quoted. One strong play is hidden in each block of six, so a losing streak really does raise the odds.',
-    m: mk({ prongs: 2, prongLen: 1.08, pickupV: 34, carryV: 14, strongV: 48, chuteLip: 0.05, prize: { types: ['bunny', 'blob', 'duck'], count: 16 }, payout: { mode: 'deck', N: 6, playCost: 1.25 } }),
+    m: mk({ prongs: 2, prongLen: 1.45, pickupV: 34, carryV: 14, strongV: 48, chuteLip: 0.05, prize: { types: ['bunny', 'blob', 'duck'], count: 16 }, payout: { mode: 'deck', N: 6, playCost: 1.25 } }),
   },
   {
     id: 'mall', name: 'Mall Classic', tag: 'Every 10th · 3-prong',
@@ -72,7 +72,7 @@ export const PRESETS = [
   {
     id: 'shark', name: 'The Shark', tag: 'Everything rigged',
     blurb: 'Every knob turned against you: tight-packed oversized plush, slippery fabric, high chute guard, short drop limit, jerky gantry, weak carry and a 15% profit setting.',
-    m: mk({ pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.66, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,
+    m: mk({ pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.6, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,
       prize: { types: ['bear', 'longcat', 'box'], size: 'L', count: 11, packing: 'tight' }, payout: { mode: 'profit', playCost: 2, prizeCost: 9, payoutPct: 15 } }),
   },
 ];

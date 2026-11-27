@@ -40,6 +40,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 .views{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;max-width:260px}
 .views button{background:rgba(13,7,22,.75);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;min-height:36px}
 .views button.on{border-color:var(--teal);color:var(--teal)}
+.stage.st .tl,.stage.st .tr .hint,.stage.st #revealBtn,.stage.st #payBtn,.stage.st #views{display:none}
 .hint{font-size:12px;color:var(--dim);background:rgba(13,7,22,.6);padding:3px 8px;border-radius:8px}
 .hand{margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;display:none}
 .hand.on{display:block}
@@ -148,6 +149,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
   <div class="hud tr">
     <div class="views" id="views"></div>
     <span class="hint">Drag the scene to walk around the cabinet</span>
+    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
     <button class="chip" id="payBtn" style="font-size:13px">Payout HUD: off</button>
     <button class="chip" id="revealBtn" style="font-size:13px">Show the machine's hand</button>
   </div>
@@ -174,7 +176,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 
   <div class="pane on" id="p-machines">
     <h2>Pick a machine</h2>
-    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
+    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · stereo <kbd>V</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
     <div class="cards" id="cards"></div>
   </div>
 
@@ -226,7 +228,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
       <tr><td>Strong / bonus</td><td>Full voltage</td><td>Payout logic swaps this in, from grab to drop-off, on the plays it chooses.</td></tr>
     </tbody></table>
     <p>Menus document all of these. One board lists a claw strength from 5 to 100V (default 40V), a strength-time setting (default 0.6 s), and even a separate strength for when the claw lets go. Another describes a grab voltage that is "usually the highest", a carry voltage "usually the lowest", and a default where every 10th play keeps full voltage all the way to the chute.</p>
-    <div class="note">In this simulator, coil torque scales with voltage squared, and the plush is held by fabric friction: capacity = μ × squeeze from the prongs in contact. The load is the prize's weight plus every jerk of the gantry. If load exceeds capacity, it slips. The "machine's hand" panel shows that meter live.</div>
+    <div class="note">In this simulator, coil torque scales with voltage squared, and all prongs share one plunger linkage. A prize is held only while at least two prongs are physically pressing on it with its centre of mass between them, checked every physics step. Then fabric friction adds up to μ × squeeze. The load is the prize's weight plus every jerk of the gantry, and if it exceeds that, the prize slides. Prongs can dig about 1.5 cm into the fur bed, which is how a claw scoops under a lying prize. The "machine's hand" panel shows grip versus load live.</div>
 
     <h3>2 · Who gets the strong play</h3>
     <table class="stack"><thead><tr><th>Mode</th><th>How it decides</th><th>Where it's documented</th></tr></thead><tbody>
@@ -264,6 +266,9 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 
     <h3>5 · Is it gambling?</h3>
     <p>Most places classify cranes as amusement devices, not gambling machines, which is why payout settings don't have to be posted. Rules vary by state and country, and some require minimum claw strength or skill elements. This is general information, not legal advice.</p>
+
+    <h3>Seeing depth</h3>
+    <p>Depth is the axis players get wrong, because from the front the pile is flat. To get it right: walk around the cabinet (drag, or the side views), use <b>Enter VR</b> on a headset (Vision Pro, Quest) to stand at a life-size cabinet and lean or step to the side, or use <b>Stereo</b>. Side-by-side works in a phone VR viewer (turn on gyro look), cross-eyed works by crossing your eyes until the two images fuse, and red-cyan works with anaglyph glasses. In VR: stick or pinch-and-drag to move, trigger or a quick pinch to insert a coin and drop.</p>
 
     <h3>Sources</h3>
     <ol class="src">

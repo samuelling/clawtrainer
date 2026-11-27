@@ -7,7 +7,8 @@ import { PRIZES, SIZES } from './specs.js';
 export const CAB = { W: 0.80, D: 0.66, TOP: 0.86, FLOOR: 0 };
 export const CHUTE = { x0: -0.40, x1: -0.14, z0: 0.07, z1: 0.33 };
 export const HOME = { x: (CHUTE.x0 + CHUTE.x1) / 2, z: (CHUTE.z0 + CHUTE.z1) / 2 };
-const G_STATIC = 1, G_PLUSH = 2, G_CLAW = 4, G_QUERY = 8;
+const G_STATIC = 1, G_PLUSH = 2, G_CLAW = 4, G_QUERY = 8, G_BED = 16;
+const FUR = 0.016; // depth of the fur/foam bed the prong tips can dig into
 const grp = (member, filter) => ((member & 0xffff) << 16) | (filter & 0xffff);
 const HEAD_HALF = 0.03, PIVOT_R = 0.026, PIVOT_Y = -0.034;
 const TROLLEY_Y = CAB.TOP + 0.04, ROPE_MIN = 0.04;
@@ -81,7 +82,7 @@ export class Sim {
     this.world.timestep = this.dt;
     this.world.numSolverIterations = m.iters ?? 8;
     // softer contacts let prongs sink into plush a little, like fabric does
-    this.world.integrationParameters.contact_natural_frequency = m.softness ?? 14;
+    this.world.integrationParameters.contact_natural_frequency = m.softness ?? 30;
     this.plush = [];
     this._buildCabinet();
     this._buildClaw();
@@ -103,8 +104,16 @@ export class Sim {
     const T = 0.02;
     // floor with the chute hole cut out of the front-left corner
     const fx = CHUTE.x1, fz = CHUTE.z0;
-    box((fx + W / 2) / 2, -T, 0, (W / 2 - fx) / 2, T, D / 2);
-    box((-W / 2 + fx) / 2, -T, (-D / 2 + fz) / 2, (fx + W / 2) / 2, T, (fz + D / 2) / 2);
+    // fur bed: prizes rest on its surface (y = 0); prong tips can sink FUR into it before
+    // hitting the firm base, which is what lets a claw scoop under a lying prize
+    const bed = (cx, cz, hx, hz) => {
+      this.world.createCollider(R.ColliderDesc.cuboid(hx, T, hz).setTranslation(cx, -T, cz).setFriction(0.9)
+        .setCollisionGroups(grp(G_BED, G_PLUSH | G_QUERY)), this.ground);
+      this.world.createCollider(R.ColliderDesc.cuboid(hx, T, hz).setTranslation(cx, -T - FUR, cz).setFriction(0.35)
+        .setCollisionGroups(grp(G_STATIC, G_CLAW)), this.ground);
+    };
+    bed((fx + W / 2) / 2, 0, (W / 2 - fx) / 2, D / 2);
+    bed((-W / 2 + fx) / 2, (-D / 2 + fz) / 2, (fx + W / 2) / 2, (fz + D / 2) / 2);
     this.floorFriction = 1.0;
     // glass walls (extend below floor so the chute shaft is enclosed)
     box(-W / 2 - T, 0.3, 0, T, 0.75, D / 2 + T);
@@ -152,7 +161,7 @@ export class Sim {
       const pivot = v3(PIVOT_R * rho.x, PIVOT_Y, PIVOT_R * rho.z);
       const body = w.createRigidBody(R.RigidBodyDesc.dynamic()
         .setTranslation(h0.x + pivot.x, h0.y + pivot.y, h0.z + pivot.z)
-        .setAngularDamping(3).setLinearDamping(0.5).setCcdEnabled(!!m.prongCcd));
+        .setAngularDamping(m.prongDamp ?? 3).setLinearDamping(0.5).setCcdEnabled(m.prongCcd ?? true));
       const P = prof.map(([r, y]) => [r * rho.x, y, r * rho.z]);
       const rad = N === 2 ? 0.0055 : 0.0048;
       const cg = grp(G_CLAW, G_STATIC | G_PLUSH);
@@ -168,8 +177,12 @@ export class Sim {
         const tp = P[2], s = 0.024 * L;
         mk([tp[0] - axis.x * s, tp[1], tp[2] - axis.z * s], [tp[0] + axis.x * s, tp[1], tp[2] + axis.z * s]);
       }
+      // closed limit: the angle at which the tips just meet on the centre line (they don't cross)
+      const [tr, ty] = prof[2];
+      let close = 0;
+      for (let th = 0.3; th >= -0.6; th -= 0.002) { if (PIVOT_R + tr * Math.cos(th) - ty * Math.sin(th) <= 0.005) { close = th; break; } }
       const joint = w.createImpulseJoint(R.JointData.revolute(pivot, v3(0, 0, 0), axis), this.head, body, true);
-      joint.setLimits(-0.25, m.openAngle);
+      joint.setLimits(close, m.openAngle);
       this.prongs.push({ body, joint, axis, pivot, ph, prof: P, rad, cols });
     }
     this._setProngAngle(m.openAngle);
@@ -211,7 +224,7 @@ export class Sim {
       .setTranslation(pos.x, pos.y, pos.z).setRotation(rot)
       .setLinearDamping(0.3).setAngularDamping(2.0).setCcdEnabled(s < 0.9));
     let fr = spec.friction * (spec.fabric === 'plush' ? m.fabricGrip : 1);
-    const g = grp(G_PLUSH, G_STATIC | G_PLUSH | G_CLAW | G_QUERY);
+    const g = grp(G_PLUSH, G_STATIC | G_BED | G_PLUSH | G_CLAW | G_QUERY);
     for (const p of spec.parts) {
       if (p.vis) continue;
       let d;
@@ -378,9 +391,11 @@ export class Sim {
     const av = this.prongs.map(p => { const w = p.body.angvel(); return w.x * p.axis.x + w.y * p.axis.y + w.z * p.axis.z; });
     for (let i = 0; i < ang.length; i++) { mean += ang[i]; wmean += av[i]; }
     mean /= ang.length; wmean /= ang.length;
-    const kc = m.linkStiff ?? 3, cc = 0.02;
+    // a rigid linkage can route at most the whole coil's torque onto one blocked prong
+    const kc = m.linkStiff ?? 3, cc = 0.02, cap = Math.abs(T) * (this.prongs.length - 1);
     this.prongs.forEach((p, i) => {
-      const Ti = T / 1 - kc * (ang[i] - mean) - cc * (av[i] - wmean);
+      const link = Math.max(-cap, Math.min(cap, -kc * (ang[i] - mean) - cc * (av[i] - wmean)));
+      const Ti = T + link;
       p.body.applyTorqueImpulse(v3(p.axis.x * Ti * dt, p.axis.y * Ti * dt, p.axis.z * Ti * dt), true);
     });
     this._grip(coil, dt);
@@ -390,75 +405,114 @@ export class Sim {
     this._track();
   }
 
-  // Which prongs touch plush p right now?
-  _touching(p) {
-    let n = 0;
-    for (const pr of this.prongs) {
-      let hit = false;
-      for (const c of pr.cols) {
-        for (const pc of p.cols) {
-          this.world.contactPair(c, pc, (man) => { for (let j = 0; j < man.numContacts() && !hit; j++) if (man.contactDist(j) < 0.003) hit = true; });
-          if (hit) break;
-        }
-        if (hit) break;
+  // Where (and how hard) each prong is pressing on plush p. "Pressing" = the solver applied a
+  // normal impulse between them last step. (Rapier reports contact distance for rounded shapes
+  // from the capsule's core, so a distance threshold is unreliable; the impulse is not.)
+  _pressing(p) {
+    const out = [];
+    this.prongs.forEach((pr, i) => {
+      let n = 0, imp = 0, x = 0, y = 0, z = 0;
+      for (const c of pr.cols) for (const pc of p.cols) {
+        this.world.contactPair(c, pc, (man) => {
+          let mi = 0;
+          for (let j = 0; j < man.numContacts(); j++) mi += Math.max(0, man.contactImpulse(j));
+          if (mi <= 1e-7) return;
+          imp += mi;
+          for (let j = 0; j < man.numSolverContacts(); j++) {
+            const pt = man.solverContactPoint(j); if (!pt) continue;
+            x += pt.x; y += pt.y; z += pt.z; n++;
+          }
+        });
       }
-      if (hit) n++;
-    }
-    return n;
+      if (n && imp > 1e-7) out.push({ i, pr, pt: v3(x / n, y / n, z / n), imp });
+    });
+    return out;
   }
 
-  // Fabric grip: static friction between squeezed prongs and fabric. Holding capacity is
-  // mu * total squeeze; squeeze per prong = coil torque / lever arm. If the load the grip must
-  // carry (weight + acceleration) exceeds capacity, it slips; far enough and the grip breaks.
-  _grip(coil, dt) {
-    const g = this.grip;
-    if (coil <= 0 || !['close', 'rise', 'carry'].includes(this.phase)) {
-      if (g && g.p.alive) g.p.body.setAngularDamping(2.0);
-      this.grip = null; this.gripInfo = null; return;
+  // A real grab: at least two prongs in contact with the plush AND its centre of mass inside the
+  // ring of prong tips (below the head). Prongs closing on air beside a toy, or brushing it from
+  // one side, fail this — so they can't lift it.
+  _pinch(p) {
+    const press = this._pressing(p);
+    if (press.length < 2) return { ok: false, press };
+    const h = this.head.translation(), c = p.body.worldCom();
+    if (c.y > h.y) return { ok: false, press };
+    let ring = 0;
+    for (const pr of this.prongs) { const t = this.tipWorld(pr, 2); ring += Math.hypot(t.x - h.x, t.z - h.z); }
+    ring /= this.prongs.length;
+    const dc = Math.hypot(c.x - h.x, c.z - h.z);
+    if (dc < Math.max(0.02, 0.8 * ring)) return { ok: true, press, ring, dc };
+    // or: prongs pressing from opposite sides of its centre of mass (> ~85 degrees apart)
+    const P = press.map(q => [q.pt.x - c.x, q.pt.z - c.z]);
+    for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
+      const la = Math.hypot(...P[a]), lb = Math.hypot(...P[b]);
+      if (la < 1e-4 || lb < 1e-4 || (P[a][0] * P[b][0] + P[a][1] * P[b][1]) / (la * lb) < 0.08) return { ok: true, press, ring, dc };
     }
-    const h = this.head.translation(), hv = this.head.linvel();
-    if (!g) {
-      if (this.phase !== 'rise') return;
-      // acquire: the plush most prongs are touching (needs at least 2 to squeeze)
-      let best = null, bn = 1;
-      for (const p of this.plush) {
-        if (!p.alive) continue;
-        const t = p.body.translation();
-        if (Math.hypot(t.x - h.x, t.z - h.z) > 0.3 || t.y > h.y) continue;
-        const n = this._touching(p);
-        if (n > bn) { bn = n; best = p; }
+    return { ok: false, press, ring, dc };
+  }
+
+  // Fabric grip. Rigid bodies can't sink into fabric, so on top of the engine's own friction we
+  // add the extra hold that squeezed plush gives. It is plain Coulomb friction, evaluated every
+  // physics step: it exists only while prongs physically pinch the plush (from opposite sides of
+  // its centre of mass), and it is capped at mu * squeeze (coil torque / lever, per pinching
+  // prong). Need more than that (weight + claw acceleration) and it slides. The reaction goes
+  // back onto the pinching prongs, so a weak coil gets pried open. No pinch, no hold.
+  _grip(coil, dt) {
+    const active = coil > 0 && ['rise', 'carry'].includes(this.phase);
+    if (!active) { this.grip = null; this.gripInfo = null; return; }
+    const g = this.grip || (this.grip = { p: null, lost: 0, wasHolding: false });
+    if (g.p && !g.p.alive) { g.p = null; g.wasHolding = false; }
+    let pin = null;
+    if (g.p && g.p.alive) pin = this._pinch(g.p);
+    if (!pin || !pin.ok) {
+      if (g.p) g.lost += dt;
+      g.scan = (g.scan || 0) + 1;
+      if ((!g.p || g.lost > 0.3) && g.scan % 4 === 0) { // look for whatever the prongs are pinching now
+        const h = this.head.translation();
+        let best = null, bestImp = 0, bestPin = null;
+        for (const p of this.plush) {
+          if (!p.alive) continue;
+          const t = p.body.translation();
+          if (Math.hypot(t.x - h.x, t.z - h.z) > 0.25 || t.y > h.y) continue;
+          const q = this._pinch(p);
+          if (!q.ok) continue;
+          const imp = q.press.reduce((a, r) => a + r.imp, 0);
+          if (imp > bestImp) { bestImp = imp; best = p; bestPin = q; }
+        }
+        if (best) { if (g.p !== best) this._emit('grip', { p: best }); g.p = best; pin = bestPin; }
       }
-      if (!best) { this.gripInfo = { cap: 0, load: 0, state: 'none' }; return; }
-      const c = best.body.worldCom();
-      this.grip = { p: best, n: bn, off: v3(c.x - h.x, c.y - h.y, c.z - h.z), slip: 0 };
-      best.body.setAngularDamping(9);
-      this._emit('grip', { p: best, n: bn });
+    }
+    if ((!pin || !pin.ok) && g.p && g.last && g.lost < 0.06) pin = g.last; // contact flicker
+    if (!g.p || !pin || !pin.ok) {
+      if (g.wasHolding) { g.wasHolding = false; this._emit('slip', { p: g.p, why: 'lost contact', cap: 0, need: g.p ? g.p.body.mass() * 9.81 : 0 }); }
+      this.gripInfo = { cap: 0, load: g.p ? g.p.body.mass() * 9.81 : 0, state: g.p ? 'no pinch' : 'none' };
       return;
     }
-    const p = g.p;
-    if (!p.alive) { this.grip = null; return; }
-    const mass = p.body.mass();
-    const c = p.body.worldCom(), v = p.body.linvel();
-    const err = v3(h.x + g.off.x - c.x, h.y + g.off.y - c.y, h.z + g.off.z - c.z);
-    const K = 900, D = 60;
-    // force the grip would need to keep the plush moving with the claw (incl. holding its weight)
-    let F = v3(mass * (K * err.x + D * (hv.x - v.x)), mass * (K * err.y + D * (hv.y - v.y) + 9.81), mass * (K * err.z + D * (hv.z - v.z)));
+    if (pin !== g.last) { g.lost = 0; g.last = pin; }
+    const p = g.p, press = pin.press;
+    const n = Math.min(press.length, this.prongs.length);
+    const mass = p.body.mass(), v = p.body.linvel(), hv = this.head.linvel();
+    // static friction as a velocity constraint: cancel the plush's slip relative to the claw
+    // this step (plus its weight), if mu*N allows — otherwise it slides at the cap (kinetic)
+    const D = 1 / dt;
+    let F = v3(mass * D * (hv.x - v.x), mass * (D * (hv.y - v.y) + 9.81), mass * D * (hv.z - v.z));
     const need = len(F);
-    const lever = 0.12 * this.m.prongLen;
-    const squeeze = g.n * this._coilTorque(coil) / lever;
+    const squeeze = n * this._coilTorque(coil) / (0.12 * this.m.prongLen);
     const cap = p.mu * this.m.gripMu * squeeze;
     let state = 'holding';
     if (need > cap) { const k = cap / need; F = v3(F.x * k, F.y * k, F.z * k); state = 'slipping'; }
-    g.slip = len(err);
-    if (g.slip > 0.03 * p.s + 0.015) { // slid out of the grip: physics alone decides from here
-      p.body.setAngularDamping(2.0);
-      this._emit('slip', { p, cap, need });
-      this.grip = null; this.gripInfo = { cap, load: mass * 9.81, state: 'lost' };
-      return;
-    }
+    if (state === 'slipping' && g.wasHolding && need > cap * 1.05) this._emit('slip', { p, why: 'slipped', cap, need });
+    g.wasHolding = state === 'holding';
     p.body.applyImpulse(v3(F.x * dt, F.y * dt, F.z * dt), true);
-    this.head.applyImpulse(v3(-F.x * dt, -F.y * dt, -F.z * dt), true);
-    this.gripInfo = { cap, load: Math.min(need, 99), weight: mass * 9.81, state, n: g.n };
+    // a pinched patch of fabric also resists twisting (area contact, not a point): torsional
+    // friction ~ the same mu*N acting over a few-cm contact patch
+    const w = p.body.angvel(), Ieff = mass * (0.05 * p.s) ** 2;
+    let Tq = v3(-Ieff * w.x / dt, -Ieff * w.y / dt, -Ieff * w.z / dt);
+    const tcap = cap * 0.03 * p.s, tn = len(Tq);
+    if (tn > tcap) Tq = v3(Tq.x * tcap / tn, Tq.y * tcap / tn, Tq.z * tcap / tn);
+    p.body.applyTorqueImpulse(v3(Tq.x * dt, Tq.y * dt, Tq.z * dt), true);
+    for (const q of press) q.pr.body.applyImpulseAtPoint(v3(-F.x * dt / n, -F.y * dt / n, -F.z * dt / n), q.pt, true);
+    this.gripInfo = { cap, load: Math.min(need, 99), weight: mass * 9.81, state, n };
   }
 
   _go(ph) { this.phase = ph; this.t = 0; this._emit('phase', ph); }
