@@ -143,7 +143,7 @@ export class Renderer {
       for (let i = 0; i <= 12; i++) { c.beginPath(); c.moveTo(i * w / 12, 0); c.lineTo(i * w / 12, h); c.stroke(); c.beginPath(); c.moveTo(0, i * h / 12); c.lineTo(w, i * h / 12); c.stroke(); }
     });
     const back = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.35, emissive: 0xffffff, emissiveMap: tiles, emissiveIntensity: 0.04 }));
-    back.position.set(0, (TOP + 0.1) / 2 - 0.02, -D / 2 - 0.001); back.receiveShadow = true; g.add(back);
+    back.position.set(0, (TOP + 0.1) / 2 - 0.02, -D / 2 - 0.005); back.receiveShadow = true; g.add(back);
     // neon sign on back wall
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.007, 12, 80), this._neon(0x6a7bff, 2.6)); ring.position.set(0.08, 0.5, -D / 2 + 0.02); g.add(ring);
     const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.005, 12, 80), this._neon(PINK, 2.6)); ring2.position.set(0.08, 0.5, -D / 2 + 0.025); g.add(ring2);
@@ -152,11 +152,11 @@ export class Renderer {
     // side walls tiles (dim)
     for (const sx of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.PlaneGeometry(D, TOP + 0.1), new THREE.MeshPhysicalMaterial({ color: 0xffd6ee, roughness: 0.05, transparent: true, opacity: 0.08, envMapIntensity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
-      sw.rotation.y = sx * Math.PI / 2; sw.position.set(sx * W / 2, (TOP + 0.1) / 2 - 0.02, 0); g.add(sw);
+      sw.rotation.y = sx * Math.PI / 2; sw.position.set(sx * (W / 2 + 0.005), (TOP + 0.1) / 2 - 0.02, 0); g.add(sw);
     }
     // front glass
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.05, envMapIntensity: 0.25, depthWrite: false }));
-    glass.position.set(0, (TOP + 0.1) / 2 - 0.02, D / 2 + 0.002); g.add(glass);
+    glass.position.set(0, (TOP + 0.1) / 2 - 0.02, D / 2 + 0.006); g.add(glass);
     // chute guard (acrylic) + shaft
     const acr = new THREE.MeshPhysicalMaterial({ color: 0xe6f7ff, roughness: 0.08, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false });
     this.lipMat = acr;
@@ -368,7 +368,13 @@ export class Renderer {
       const t = types[i % types.length], spec = PRIZES[t];
       const m = this._plushGroup(t, 1, spec.palettes[Math.floor(R() * spec.palettes.length)], false);
       m.position.set((R() - 0.5) * (W - 0.16), 0.0 + Math.floor(i / 6) * 0.07, (R() - 0.5) * (D - 0.16));
-      m.rotation.set(R() < 0.4 ? Math.PI / 2 : 0, R() * 6.28, R() < 0.3 ? 0.5 : 0); g.add(m);
+      m.rotation.set(R() < 0.4 ? Math.PI / 2 : 0, R() * 6.28, 0); g.add(m);
+      // keep the display pile inside its own glass
+      m.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(m), gx = g.position.x;
+      const lo = { x: gx - W / 2 + 0.01, z: -D / 2 + 0.01 }, hi = { x: gx + W / 2 - 0.01, z: D / 2 - 0.01 };
+      if (bb.min.x < lo.x) m.position.x += lo.x - bb.min.x; if (bb.max.x > hi.x) m.position.x -= bb.max.x - hi.x;
+      if (bb.min.z < lo.z) m.position.z += lo.z - bb.min.z; if (bb.max.z > hi.z) m.position.z -= bb.max.z - hi.z;
+      if (bb.min.y < 0) m.position.y -= bb.min.y;
     }
     const head = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 24), this.chrome); head.position.set(-0.27, TOP - 0.06, 0.2); g.add(head);
     for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + i * 2.094; const pr = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.2, 6), this.chrome); pr.position.set(-0.27 + Math.cos(a) * 0.05, TOP - 0.17, 0.2 + Math.sin(a) * 0.05); pr.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); g.add(pr); }

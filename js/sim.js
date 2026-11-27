@@ -116,10 +116,11 @@ export class Sim {
     bed((-W / 2 + fx) / 2, (-D / 2 + fz) / 2, (fx + W / 2) / 2, (fz + D / 2) / 2);
     this.floorFriction = 1.0;
     // glass walls (extend below floor so the chute shaft is enclosed)
-    box(-W / 2 - T, 0.3, 0, T, 0.75, D / 2 + T);
-    box(W / 2 + T, 0.3, 0, T, 0.75, D / 2 + T);
-    box(0, 0.3, -D / 2 - T, W / 2 + 2 * T, 0.75, T);
-    box(0, 0.3, D / 2 + T, W / 2 + 2 * T, 0.75, T);
+    const WT = 0.1; // thick walls: nothing can sink through or get stuck inside
+    box(-W / 2 - WT, 0.3, 0, WT, 0.75, D / 2 + 2 * WT);
+    box(W / 2 + WT, 0.3, 0, WT, 0.75, D / 2 + 2 * WT);
+    box(0, 0.3, -D / 2 - WT, W / 2 + 2 * WT, 0.75, WT);
+    box(0, 0.3, D / 2 + WT, W / 2 + 2 * WT, 0.75, WT);
     // chute lip (acrylic guard around the hole) — a classic physical difficulty knob
     const lip = Math.max(0.01, m.chuteLip), t = 0.004;
     box(CHUTE.x1 + t, lip / 2, (CHUTE.z0 + D / 2) / 2, t, lip / 2, (D / 2 - CHUTE.z0) / 2);
@@ -249,24 +250,36 @@ export class Sim {
     const s = SIZES[pr.size] || 1;
     const count = Math.round(pr.count * (pr.packing === 'tight' ? 1.35 : 1));
     const { W, D } = CAB;
+    const placed = [];
     for (let i = 0; i < count; i++) {
       const type = types[i % types.length];
       const spec = PRIZES[type];
-      let x, z, tries = 0;
-      do {
-        x = (Math.random() - 0.5) * (W - 0.12 * s);
-        z = (Math.random() - 0.5) * (D - 0.12 * s);
-        tries++;
-      } while (x < CHUTE.x1 + 0.07 * s && z > CHUTE.z0 - 0.07 * s && tries < 50);
-      const y = 0.08 * s + Math.floor(i / 5) * 0.1 * s + Math.random() * 0.02;
       const yaw = Math.random() * Math.PI * 2;
       let rot = quatAxisAngle(v3(0, 1, 0), yaw);
       if (Math.random() < 0.45 && !spec.capsule) { // some lie on their backs/sides
         const tip = quatAxisAngle(v3(Math.cos(yaw), 0, Math.sin(yaw)), (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2);
         rot = qmul(tip, rot);
       }
+      // bounding sphere of the prize (local), so it spawns fully inside the glass
+      const { c0, R } = boundSphere(spec, s);
+      const cw = rotv(rot, c0, v3());
+      let best = null;
+      for (let tries = 0; tries < 40; tries++) {
+        const x = (Math.random() - 0.5) * (W - 2 * R - 0.01), z = (Math.random() - 0.5) * (D - 2 * R - 0.01);
+        if (x - R < CHUTE.x1 + 0.01 && z + R > CHUTE.z0 - 0.01) continue; // keep off the chute
+        let yc = R + 0.004;
+        for (const q of placed) { const d = Math.hypot(x - q.x, z - q.z); if (d < R + q.R) yc = Math.max(yc, q.yc + Math.sqrt((R + q.R) ** 2 - d * d) + 0.004); }
+        if (!best || yc < best.yc) best = { x, z, yc };
+        if (yc < R + 0.01) break;
+      }
+      if (!best) { // very large prize: right-hand side, on top of whatever is there
+        const x = Math.max(0, W / 2 - R - 0.006), z = 0;
+        let yc = R + 0.004; for (const q of placed) { const d = Math.hypot(x - q.x, z - q.z); if (d < R + q.R) yc = Math.max(yc, q.yc + Math.sqrt((R + q.R) ** 2 - d * d) + 0.004); }
+        best = { x, z, yc };
+      }
+      placed.push({ ...best, R });
       const pal = spec.palettes[Math.floor(Math.random() * spec.palettes.length)];
-      this._makePrize(type, s, v3(x, y, z), rot, pal);
+      this._makePrize(type, s, v3(best.x - cw.x, best.yc - cw.y, best.z - cw.z), rot, pal);
     }
     if (!settle) return;
     const tight = pr.packing === 'tight';
@@ -283,7 +296,26 @@ export class Sim {
       }
     }
     for (let k = 0; k < 240; k++) this.world.step();
+    for (let round = 0; round < 3; round++) {
+      const bad = this.plush.filter(p => this._wallPen(p) < -0.002);
+      if (!bad.length) break;
+      for (const p of bad) {
+        p.body.setTranslation(v3((Math.random() - 0.5) * 0.3, 0.42 + Math.random() * 0.1, (Math.random() - 0.5) * 0.25), true);
+        p.body.setLinvel(v3(), true); p.body.setAngvel(v3(), true);
+      }
+      for (let k = 0; k < 360; k++) this.world.step();
+    }
     if (tight) for (const p of this.plush) p.body.sleep();
+  }
+
+  // deepest penetration of a prize into the cabinet's fixed geometry (negative = inside)
+  _wallPen(p) {
+    let worst = 0;
+    for (const c of p.cols) this.world.contactPairsWith(c, (o) => {
+      if (o.parent()?.handle !== this.ground.handle) return;
+      this.world.contactPair(c, o, (m) => { for (let j = 0; j < m.numContacts(); j++) worst = Math.min(worst, m.contactDist(j)); });
+    });
+    return worst;
   }
 
   // ---------- play control ----------
@@ -553,12 +585,27 @@ export class Sim {
     const types = this.m.prize.types, s = SIZES[this.m.prize.size] || 1;
     for (let i = alive; i < want; i++) {
       const type = types[i % types.length], spec = PRIZES[type];
-      const pz = this._makePrize(type, s, v3(0.05 + (Math.random() - 0.5) * 0.4, 0.45 + i * 0.03, (Math.random() - 0.5) * 0.35), quatAxisAngle(v3(0, 1, 0), Math.random() * 6.28), spec.palettes[i % spec.palettes.length]);
+      const { c0, R } = boundSphere(spec, s), rot = quatAxisAngle(v3(0, 1, 0), Math.random() * 6.28), cw = rotv(rot, c0, v3());
+      const x = Math.max(CHUTE.x1 + R + 0.01, Math.min(CAB.W / 2 - R - 0.01, (Math.random() - 0.3) * (CAB.W - 2 * R)));
+      const z = (Math.random() - 0.5) * (CAB.D - 2 * R - 0.02);
+      const pz = this._makePrize(type, s, v3(x - cw.x, 0.42 + (i - alive) * 2.1 * R - cw.y, z - cw.z), rot, spec.palettes[i % spec.palettes.length]);
       this._emit('spawn', pz);
     }
   }
 }
 
+function boundSphere(spec, s) {
+  const pts = [];
+  for (const p of spec.parts) {
+    if (p.k === 'ell') pts.push([p.c, Math.max(...p.r)]);
+    else if (p.k === 'sph') pts.push([p.c, p.r]);
+    else if (p.k === 'cap') { pts.push([p.a, p.r]); pts.push([p.b, p.r]); }
+    else if (p.k === 'box') pts.push([p.c, Math.hypot(...p.h)]);
+  }
+  const c = [0, 1, 2].map(i => pts.reduce((a, [q]) => a + q[i], 0) / pts.length);
+  let R = 0; for (const [q, r] of pts) R = Math.max(R, Math.hypot(q[0] - c[0], q[1] - c[1], q[2] - c[2]) + r);
+  return { c0: v3(c[0] * s, c[1] * s, c[2] * s), R: R * s };
+}
 function rotv(q, v, t) {
   const ix = q.w * v.x + q.y * v.z - q.z * v.y, iy = q.w * v.y + q.z * v.x - q.x * v.z,
     iz = q.w * v.z + q.x * v.y - q.y * v.x, iw = -q.x * v.x - q.y * v.y - q.z * v.z;
