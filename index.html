@@ -44,7 +44,21 @@ button{cursor:pointer}
   background-image:linear-gradient(180deg,#fffbd0 0%,#ffe600 30%,#ffb000 58%,#ff3ea5 80%,#d4007a 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#ffe600;-webkit-text-stroke:1.2px #1a0630;
   filter:drop-shadow(2px 2px 0 #fff) drop-shadow(3px 3px 0 #1a0630) drop-shadow(0 0 10px rgba(255,62,165,.5));transform:skewX(-6deg);transform-origin:left;display:inline-block}
 .pane h3{color:#ffe600;text-shadow:2px 2px 0 #c2002f}
-@media(max-width:640px){.burst{display:none}.logo .word{font-size:clamp(24px,7.4vw,40px)}.bar .mach{font-size:11px}}
+.introBtn{position:relative;z-index:1;flex:none;font-family:"Dela Gothic One",Bungee,sans-serif;font-size:clamp(11px,1.3vw,14px);color:#1a0630;background:#2ff3dc;border:2px solid #1a0630;border-radius:999px;padding:6px 12px;box-shadow:2px 2px 0 #ff3ea5;transform:rotate(-3deg)}
+dialog#intro{max-width:min(640px,94vw);max-height:90vh;overflow:auto;background:#160a24;color:var(--ink);border:3px solid #ffe600;border-radius:18px;padding:0;box-shadow:0 0 0 4px #ff3ea5,0 20px 60px #000}
+dialog#intro::backdrop{background:rgba(8,3,14,.78)}
+#intro .in{padding:20px 22px 18px}
+#intro h2{font-family:"Dela Gothic One",Bungee,sans-serif;font-weight:400;font-size:clamp(26px,5vw,38px);line-height:1.05;margin:0 0 6px;color:#ffe600;-webkit-text-stroke:1.2px #c2002f;text-shadow:3px 3px 0 #fff,5px 5px 0 #1a0630;transform:skewX(-6deg)}
+#intro .kick{font-size:17px;line-height:1.45;margin:10px 0 14px}
+#intro .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+#intro .two div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg)}
+#intro .two b{display:block;font-family:"Dela Gothic One",sans-serif;font-weight:400;font-size:15px;margin-bottom:4px}
+#intro .two .sk b{color:#2ff3dc}#intro .two .ch b{color:#ff3ea5}
+#intro ul{padding-left:20px;margin:8px 0}#intro li{margin:6px 0;line-height:1.45}
+#intro .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+#intro .fine{font-size:12px;color:var(--dim);margin-top:10px}
+@media(max-width:520px){#intro .two{grid-template-columns:1fr}}
+@media(max-width:640px){.introBtn{padding:5px 9px}.burst{display:none}.logo .word{font-size:clamp(24px,7.4vw,40px)}.bar .mach{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.logo .word span,.burst{animation:none}}
 main{display:grid;grid-template-columns:minmax(0,1fr)}
 @media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 430px}.stage{position:sticky;top:0;height:calc(100vh - var(--hdr))!important}.side{height:calc(100vh - var(--hdr));overflow:auto;border-left:1px solid var(--line)}}
@@ -64,7 +78,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 .agp{display:grid;gap:6px;background:rgba(13,7,22,.85);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px;max-width:250px;pointer-events:auto}
 .agp label{display:flex;align-items:center;gap:6px;justify-content:space-between}
 .agp select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:12px;max-width:150px}
-.agp[hidden]{display:none}.agp input[type=range]{width:100px}.agp .ck{justify-content:flex-start}
+.agp[hidden]{display:none}.ih-tag-slot{display:inline-flex;vertical-align:middle;margin:0 4px}.handsBox{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--bg);margin-bottom:10px}.hb:empty{display:none}.agp input[type=range]{width:100px}.agp .ck{justify-content:flex-start}
 .stage.st .tl,.stage.st .tr .hint,.stage.st #revealBtn,.stage.st #payBtn,.stage.st #sndBtn,.stage.st #views{display:none}
 .hint{font-size:12px;color:var(--dim);background:rgba(13,7,22,.6);padding:3px 8px;border-radius:8px}
 .hand{margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;display:none}
@@ -155,8 +169,28 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}</script>
 </head>
 <body>
-<header class="bar"><h1 class="logo" aria-label="ClawTrainer"><span class="word" aria-hidden="true"><span style="--c:#ff3ea5;--i:0">C</span><span style="--c:#ffe600;--i:1">L</span><span style="--c:#2ff3dc;--i:2">A</span><span style="--c:#ff8a00;--i:3">W</span><span style="--c:#b06bff;--i:4">T</span><span style="--c:#ff3ea5;--i:5">R</span><span style="--c:#7dff5a;--i:6">A</span><span style="--c:#ffe600;--i:7">I</span><span style="--c:#2ff3dc;--i:8">N</span><span style="--c:#ff4d6d;--i:9">E</span><span style="--c:#ff8a00;--i:10">R</span></span><span class="kana" aria-hidden="true">★ クレーンゲーム道場 ★</span></h1><div class="burst" aria-hidden="true">景品<br>ゲット!</div><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
+<header class="bar"><h1 class="logo" aria-label="ClawTrainer"><span class="word" aria-hidden="true"><span style="--c:#ff3ea5;--i:0">C</span><span style="--c:#ffe600;--i:1">L</span><span style="--c:#2ff3dc;--i:2">A</span><span style="--c:#ff8a00;--i:3">W</span><span style="--c:#b06bff;--i:4">T</span><span style="--c:#ff3ea5;--i:5">R</span><span style="--c:#7dff5a;--i:6">A</span><span style="--c:#ffe600;--i:7">I</span><span style="--c:#2ff3dc;--i:8">N</span><span style="--c:#ff4d6d;--i:9">E</span><span style="--c:#ff8a00;--i:10">R</span></span><span class="kana" aria-hidden="true">★ クレーンゲーム道場 ★</span></h1><div class="burst" aria-hidden="true">景品<br>ゲット!</div><button class="introBtn" id="introBtn" title="Skill, chance, and who decides">Skill or chance?</button><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
 <main>
+<dialog id="intro" aria-labelledby="introH"><div class="in">
+  <h2 id="introH">Skill × Chance</h2>
+  <p class="kick"><b>Most claw machines are a game of chance wearing a game of skill's clothes.</b> Think of a slot machine that lets you aim. Before the claw moves, the machine has usually decided how hard it will be allowed to squeeze on this play.</p>
+  <div class="two">
+    <div class="sk"><b>Your part: skill</b>Where the claw lands, which prize you pick, where the prongs bite, how the prize sits. That decides whether a grab <i>can</i> win.</div>
+    <div class="ch"><b>The machine's part: chance</b>How much power the claw gets for the grab and the carry. Weak on most plays, full strength now and then. That decides whether it <i>gets to</i>.</div>
+  </div>
+  <ul>
+    <li><b>The grip is set by the operator.</b> The board sends the claw's coil a voltage for each play, from a service menu: a payout target such as "one strong grip every N plays", a random draw, or a profit target where the machine pays out only once it has taken in enough money for the prize.</li>
+    <li><b>So the "impossible" streak isn't you, and it isn't bad luck in the usual sense.</b> On a weak play a perfect grab lifts the prize and lets it slip. On a strong play a sloppy grab can still miss. Many machines count losses and pay on a schedule, so the odds change as plays pile up.</li>
+    <li><b>Skill still matters.</b> It decides whether you cash the strong play when it comes. Some setups are nearly pure skill: an honest crane, or a box on two bars that you nudge rather than lift.</li>
+  </ul>
+  <p>Every machine here tells you its payout rule. Turn on the <b>Payout HUD</b> to see which plays get a strong grip, and <b>Show the machine's hand</b> to watch the voltages.</p>
+  <div class="row">
+    <button class="btn" id="introPlay">Let me play</button>
+    <button class="chip" id="introHud">Play with the machine's hand showing</button>
+    <button class="chip" id="introMore">Read how they decide</button>
+  </div>
+  <p class="fine">Rules vary by place: some places only allow claw machines as games of skill, or limit prize values or payout settings. The settings described here are taken from operator manuals; sources are in How they work.</p>
+</div></dialog>
 <section class="stage" id="stage">
   <canvas id="gl"></canvas>
   <div class="loading" id="loading"><div>Stocking the machine…<small>Loading physics and settling the prize pile</small></div></div>
@@ -179,7 +213,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
   <div class="hud tr">
     <div class="views" id="views"></div>
     <span class="hint">Drag the scene to walk around the cabinet</span>
-    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><button id="agBtn" title="Red-cyan (or other) 3D glasses: G">🟥🟦 3D glasses</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
+    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><span id="handsBadge" class="hb"></span><button id="agBtn" title="Red-cyan (or other) 3D glasses: G">🟥🟦 3D glasses</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
     <div class="agp" id="agPanel" hidden>
       <label>Glasses <select id="agType">
         <option value="dubois">Red-cyan · colour</option>
@@ -229,6 +263,9 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
     <p class="cap" id="fillNote"></p>
     <h3>Machines</h3>
     <div class="cards" id="cards"></div>
+    <h3>Invisible Hands</h3>
+    <p class="cap">Let someone else, or another app, work this machine over the internet: steer the joystick, drop the claw, bump the cabinet, swing the camera, or play operator and turn the coil volts up and down while you play. Start a room and send the link; open the console or MEGA·CV in the same room to drive it. Its outputs (claw position and depth, coil voltage, payout play, wins, prizes left) can move other apps in turn. Your own controls always win, and unticking "Let others move my controls" stops it at once.</p>
+    <div id="handsBox" class="handsBox"></div>
     <h3>Sound</h3>
     <p class="cap">Everything is synthesised live. Each machine type plays original music in the genre you'd typically hear from it (arcade chiptune, kawaii J-pop, carnival calliope, C-pop, Euro-dance, Vegas lounge, 8-bit gacha, ragtime, dark synthwave), and the tune speeds up in the last 10 seconds. You'll also hear, the motors, the claw coil, the prize chute and the arcade around you. Listen to the coil: its buzz gets louder with voltage, so a strong grip sounds stronger, just as on a real machine. In VR the cabinet's sound is positional.</p>
     <div class="grid2">

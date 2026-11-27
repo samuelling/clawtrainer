@@ -1,5 +1,6 @@
+import './invisible-hands.js';
 import R from 'rapier';
-import { Sim, FORMATS, fillCount } from './sim.js';
+import { Sim, FORMATS, fillCount, CAB } from './sim.js';
 import { Renderer, VIEWS } from './render.js';
 import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
 import { PRIZES, PRIZE_KEYS, SIZES, CATEGORIES } from './specs.js';
@@ -38,7 +39,7 @@ function loadMachine(m, meta) {
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.id === meta.id));
   const one = cur.controls === 'oneshot';
   $('pad').style.display = one ? 'none' : ''; $('shot').style.display = one ? 'flex' : 'none';
-  buildTune(); renderStats(); setAct(); showFill();
+  buildTune(); renderStats(); setAct(); showFill(); tagHands();
   $('crowdNote').textContent = '';
   try { localStorage.setItem('ct-machine', meta.id); } catch {}
 }
@@ -84,7 +85,7 @@ function handleEvents() {
   for (const e of sim.events.splice(0)) {
     if (e.type === 'phase') { setAct(); if (e.data === 'close') { snd.thump(); snd.clack(); payoutBanner(); } if (e.data === 'release') snd.release(); }
     else if (e.type === 'spawn') ren.addPlush(e.data);
-    else if (e.type === 'win') { ren.flash(); haul.push(e.data.type); snd.prize(); }
+    else if (e.type === 'win') { winPulse = performance.now() + 600; ren.flash(); haul.push(e.data.type); snd.prize(); }
     else if (e.type === 'slip') { const d = e.data; lastSlip = { cap: d.cap, need: d.need }; }
     else if (e.type === 'end') endPlay(e.data);
   }
@@ -348,6 +349,7 @@ function bindInput() {
   addEventListener('keyup', (e) => { keys.delete(e.key.toLowerCase()); if (e.key === ' ' || e.key === 'Enter') keys.delete('hold'); });
 }
 let padV = { x: 0, z: 0 }, shotHeld = null;
+const remote = { x: 0.5, z: 0.5 }; // Invisible Hands joystick, 0.5 = centred
 function readInput() {
   let x = padV.x, z = padV.z;
   if (keys.has('arrowleft') || keys.has('a')) x = -1;
@@ -356,6 +358,8 @@ function readInput() {
   if (keys.has('arrowdown') || keys.has('s')) z = 1;
   const xr = ren.renderer.xr.isPresenting ? xrInput() : null;
   if (xr && (xr.x || xr.z)) { x = xr.x; z = xr.z; }
+  if (!x && Math.abs(remote.x - 0.5) > 0.04) x = (remote.x - 0.5) * 2; // a remote stick only counts while yours is centred
+  if (!z && Math.abs(remote.z - 0.5) > 0.04) z = (remote.z - 0.5) * 2;
   input.x = x; input.z = z;
   input.hold = cur.controls === 'oneshot' && (keys.has('hold') || (shotHeld === 'shotX' && sim.phase === 'shotX') || (shotHeld === 'shotZ' && sim.phase === 'shotZ'));
   sim.input.x = x; sim.input.z = z; sim.input.hold = input.hold;
@@ -397,7 +401,7 @@ function setupGlasses() {
   ren.setAnaglyph(AG);
   const upd = () => {
     AG = { glasses: $('agType').value, depth: +$('agDepth').value, plane: $('agPlane').value, swap: $('agSwap').checked };
-    $('agDepthO').textContent = AG.depth + '×'; ren.setAnaglyph(AG);
+    $('agDepthO').textContent = AG.depth + '×'; ren.setAnaglyph(AG); if (hands) hands.recenter('depth3d');
     try { localStorage.setItem('ct-anaglyph', JSON.stringify(AG)); } catch {}
   };
   for (const id of ['agType', 'agDepth', 'agPlane', 'agSwap']) $(id).addEventListener('input', upd);
@@ -463,6 +467,68 @@ function xrInput() {
 }
 
 // ---------------- boot ----------------
+// ---- Invisible Hands: other apps (or a friend with the console or MEGA·CV) can move this machine ----
+let hands = null, winPulse = 0;
+const lin = (v, lo, hi) => lo + v * (hi - lo), unlin = (x, lo, hi) => Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+function syncSlider(id, val, digits = 1) { // keep the Tune tab honest when a remote hand moves a value
+  const el = $('t-' + id), o = $('o-' + id); if (!el) return;
+  el.value = val; if (o) o.textContent = (+val).toFixed(digits) + (el.dataset.unit || '');
+}
+function setupHands() {
+  if (!globalThis.InvisibleHands) return;
+  const volt = (k, label) => ({ id: k, label, get: () => unlin(cur[k], 0, 48), set: v => { cur[k] = sim.m[k] = lin(v, 0, 48); syncSlider(k, cur[k]); } });
+  hands = InvisibleHands.create({
+    app: 'clawtrainer', name: 'ClawTrainer',
+    params: [
+      { id: 'stickX', label: 'Joystick left–right', get: () => remote.x, set: v => { remote.x = v; } },
+      { id: 'stickZ', label: 'Joystick back–front', get: () => remote.z, set: v => { remote.z = v; } },
+      { id: 'coin', label: 'Insert coin', kind: 'trig', get: () => 0, set: v => { if (v > 0.5 && sim.phase === 'idle') coin(); } },
+      { id: 'drop', label: 'Drop the claw', kind: 'trig', get: () => 0, set: v => { if (v > 0.5 && sim.phase === 'aim') act(); } },
+      volt('pickupV', 'Pickup volts (weak play)'),
+      volt('carryV', 'Carry volts (weak play)'),
+      volt('strongV', 'Payout-play volts'),
+      { id: 'forceStrong', label: "Operator's thumb: make this play strong", kind: 'trig', get: () => 0,
+        set: v => { if (v > 0.5 && sim.play && sim.phase !== 'idle') sim.play.strong = true; } },
+      { id: 'gantrySpeed', label: 'Gantry speed', get: () => unlin(cur.gantrySpeed, 0.08, 0.4), set: v => { cur.gantrySpeed = sim.m.gantrySpeed = lin(v, 0.08, 0.4); syncSlider('gantrySpeed', cur.gantrySpeed, 2); } },
+      { id: 'bump', label: 'Bump the cabinet', kind: 'trig', get: () => 0, set: v => { if (v > 0.5) bumpCabinet(); } },
+      { id: 'orbit', label: 'Camera swing', get: () => orbitGet(), set: v => orbitSet(v) },
+      { id: 'music', label: 'Music volume', get: () => snd.set.music, set: v => { snd.set.music = v; snd.apply(); const el = $('mix-music'); if (el) el.value = Math.round(v * 100); } },
+      { id: 'depth3d', label: '3D-glasses depth', get: () => unlin(AG.depth, 0.3, 3), set: v => { AG.depth = +lin(v, 0.3, 3).toFixed(2); ren.setAnaglyph(AG); $('agDepth').value = AG.depth; $('agDepthO').textContent = AG.depth.toFixed(1) + '×'; } },
+    ],
+    outs: [
+      { id: 'clawX', label: 'Claw left–right', get: () => unlin(sim.gpos.x, -CABW() / 2, CABW() / 2) },
+      { id: 'clawZ', label: 'Claw back–front', get: () => unlin(sim.gpos.z, -CABD() / 2, CABD() / 2) },
+      { id: 'clawDepth', label: 'Claw depth', get: () => Math.max(0, Math.min(1, sim.depth() / (cur.dropLimit || 1))) },
+      { id: 'coil', label: 'Coil voltage', get: () => Math.max(0, Math.min(1, (sim.volt || 0) / 48)) },
+      { id: 'strong', label: 'Payout play', get: () => (sim.play && sim.phase !== 'idle' && sim.play.strong ? 1 : 0) },
+      { id: 'win', label: 'Win', get: () => (performance.now() < winPulse ? 1 : 0) },
+      { id: 'stock', label: 'Prizes left', get: () => Math.max(0, Math.min(1, sim.aliveCount() / Math.max(1, sim.targetCount()))) },
+    ],
+  });
+  $('handsBox').append(hands.panel());
+  $('handsBadge').append(hands.badge());
+  tagHands();
+}
+const CABW = () => CAB.W, CABD = () => CAB.D;
+// put the Invisible Hands mark beside each control a remote hand can move (Tune is rebuilt per machine)
+function tagHands() {
+  if (!hands) return;
+  for (const id of ['pickupV', 'carryV', 'strongV', 'gantrySpeed']) { const o = $('o-' + id); if (o && !o.parentNode.querySelector('.ih-tag-slot')) { const sp = document.createElement('span'); sp.className = 'ih-tag-slot'; sp.append(hands.tag(id)); o.before(sp); } }
+  for (const [id, el] of [['depth3d', $('agDepthO')], ['music', $('mix-music')]]) if (el && !el.parentNode.querySelector('.ih-tag-slot')) { const sp = document.createElement('span'); sp.className = 'ih-tag-slot'; sp.append(hands.tag(id)); el.before(sp); }
+}
+function bumpCabinet() { // a shove from outside: every prize gets a small random kick
+  for (const p of sim.plush) if (p.alive) { const m = p.body.mass(); p.body.applyImpulse({ x: (Math.random() - 0.5) * 0.25 * m, y: 0.35 * m, z: (Math.random() - 0.5) * 0.25 * m }, true); }
+  snd.thump && snd.thump(0.6);
+}
+function orbitGet() {
+  const c = ren.camera.position, t = ren.controls.target; return unlin(Math.atan2(c.x - t.x, c.z - t.z), -1.2, 1.2);
+}
+function orbitSet(v) {
+  if (ren.renderer.xr.isPresenting) return;
+  const t = ren.controls.target, c = ren.camera.position, a = lin(v, -1.2, 1.2), r = Math.hypot(c.x - t.x, c.z - t.z);
+  c.x = t.x + Math.sin(a) * r; c.z = t.z + Math.cos(a) * r;
+}
+
 async function boot() {
   await R.init();
   ren = new Renderer($('gl'));
@@ -474,6 +540,15 @@ async function boot() {
   $('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) view(b.dataset.v); });
   $('cards').innerHTML = PRESETS.map(p => `<button class="card" data-id="${p.id}"><b>${esc(p.name)}</b><span class="tag">${esc(p.tag)}</span><p>${esc(p.blurb)}</p></button>`).join('');
   $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c || sim.phase !== 'idle') return; const p = PRESETS.find(x => x.id === c.dataset.id); loadMachine(p.m, p); $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  // up-front: these are games of chance on top of skill (first visit, then from the header button)
+  const intro = $('intro'), closeIntro = () => { intro.close(); try { localStorage.setItem('ct-intro', '1'); } catch {} };
+  $('introBtn').addEventListener('click', () => intro.showModal());
+  $('introPlay').addEventListener('click', closeIntro);
+  $('introHud').addEventListener('click', () => { if (!payHud) togglePay(); if (!reveal) toggleReveal(); closeIntro(); });
+  $('introMore').addEventListener('click', () => { closeIntro(); document.querySelector('#tabs button[data-t="how"]').click(); $('p-how').scrollIntoView({ behavior: 'smooth' }); });
+  intro.addEventListener('cancel', () => { try { localStorage.setItem('ct-intro', '1'); } catch {} });
+  let seen = false; try { seen = localStorage.getItem('ct-intro') === '1'; } catch {}
+  if (!seen && !/[?&]nointro/.test(location.search)) intro.showModal();
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); });
   $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; fillPick = null; try { localStorage.setItem('ct-fill', 'null'); } catch {} loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
@@ -483,7 +558,7 @@ async function boot() {
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, audio, { once: true, capture: true });
   const sb = () => { $('sndBtn').textContent = 'Sound: ' + (snd.set.on ? 'on' : 'off'); };
   $('sndBtn').addEventListener('click', () => { audio(); snd.set.on = !snd.set.on; snd.apply(); snd.save(); sb(); }); sb();
-  for (const k of ['music', 'sfx', 'amb']) { const el = $('mix-' + k); el.value = Math.round(snd.set[k] * 100); el.addEventListener('input', () => { audio(); snd.set[k] = el.value / 100; snd.apply(); snd.save(); }); }
+  for (const k of ['music', 'sfx', 'amb']) { const el = $('mix-' + k); el.value = Math.round(snd.set[k] * 100); el.addEventListener('input', () => { audio(); snd.set[k] = el.value / 100; snd.apply(); snd.save(); if (k === 'music' && hands) hands.recenter('music'); }); }
   $('mix-voice').checked = snd.set.voice; $('mix-voice').addEventListener('change', (e) => { snd.set.voice = e.target.checked; snd.save(); if (e.target.checked) { audio(); snd.say('Good luck!'); } });
   $('gyBtn').addEventListener('click', toggleGyro);
   setupVR();
@@ -504,6 +579,7 @@ async function boot() {
   const p0 = PRESETS.find(p => p.id === startId) || PRESETS[0];
   loadMachine(p0.m, p0);
   setPlace(place);
+  setupHands();
   $('loading').remove();
   let last = performance.now();
   const loop = (now = performance.now()) => {
@@ -519,7 +595,7 @@ async function boot() {
       load: gi && gi.state === 'holding' ? gi.weight : 0, volt: sim.volt, timeLeft: sim.timeLeft ?? 99, phase: sim.phase, cam: ren.camera });
   };
   ren.renderer.setAnimationLoop(loop); // drives both normal frames and XR frames
-  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine, setPlace };
+  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine, setPlace, get hands() { return hands; } };
 }
 boot().catch(err => { const l = $('loading'); if (l) l.innerHTML = `<div>Couldn't start<small>${esc(err.message || err)}</small></div>`; console.error(err); });
 }
