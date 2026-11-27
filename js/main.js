@@ -1,5 +1,5 @@
 import R from 'rapier';
-import { Sim, FORMATS } from './sim.js';
+import { Sim, FORMATS, fillCount } from './sim.js';
 import { Renderer, VIEWS } from './render.js';
 import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
 import { PRIZES, PRIZE_KEYS, SIZES, CATEGORIES } from './specs.js';
@@ -22,8 +22,12 @@ const snd = new Sound();
 function audio() { snd.unlock(); }
 
 // ---------------- machine lifecycle ----------------
+// fill level picked in the Machines pane: null = as the operator stocked it
+const FILLS = [[null, 'As stocked'], [0.3, 'Sparse'], [0.6, 'Half full'], [1, 'Full'], [2, 'Stuffed']];
+let fillPick = null; try { const v = localStorage.getItem('ct-fill'); fillPick = v === null || v === 'null' ? null : +v; } catch {}
 function loadMachine(m, meta) {
   cur = JSON.parse(JSON.stringify(m)); preset = meta;
+  if (fillPick != null && cur.format !== 'ufo') cur.prize.fill = fillPick;
   sim.build(cur);
   ren.buildClaw(sim); ren.setCabinet(cur); ren.setMarquee(meta.name.replace(/^Custom: /, '')); ren.setNeighbors(place); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
@@ -34,15 +38,19 @@ function loadMachine(m, meta) {
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.id === meta.id));
   const one = cur.controls === 'oneshot';
   $('pad').style.display = one ? 'none' : ''; $('shot').style.display = one ? 'flex' : 'none';
-  buildTune(); renderStats(); setAct();
+  buildTune(); renderStats(); setAct(); showFill();
   $('crowdNote').textContent = '';
   try { localStorage.setItem('ct-machine', meta.id); } catch {}
 }
 
+function showFill() {
+  document.querySelectorAll('#fill button').forEach(b => b.classList.toggle('on', b.dataset.f === String(fillPick)));
+  $('fillNote').textContent = cur.format === 'ufo' ? 'A bridge machine always holds one box.' : `This machine now holds ${sim.targetCount()} prizes.`;
+}
 function coin() {
   if (sim.phase !== 'idle') return;
   audio();
-  if (sim.aliveCount() < Math.ceil(cur.prize.count * 0.6)) sim.restock();
+  if (sim.aliveCount() < Math.ceil(sim.targetCount() * 0.6)) sim.restock();
   const play = eng.decide();
   lastPlay = play;
   sim.coin(play);
@@ -270,9 +278,16 @@ function buildTune() {
     + sel('music', 'Cabinet music', Object.entries(STYLES).map(([k, v]) => [k, v.label]), cur.music || 'arcade');
   $('tuneTypes').innerHTML = CATEGORIES.map(c => `<div class="cat"><b>${esc(c)}</b>` + PRIZE_KEYS.filter(k => PRIZES[k].cat === c).map(k => `<label title="${esc(PRIZES[k].note)}"><input type="checkbox" value="${k}" ${cur.prize.types.includes(k) ? 'checked' : ''}> ${esc(PRIZES[k].label)}</label>`).join('') + '</div>').join('');
   const SZ = { S: 'S (small)', M: 'M (standard)', L: 'L (large)', XL: 'XL (big)', J: 'J (jumbo)' };
-  $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, SZ[k] || k]), cur.prize.size) + rng('count', 'How many', 4, 28, 1, cur.prize.count)
+  const fill0 = cur.prize.fill ?? +(sim.targetCount() / fillCount({ ...cur, prize: { ...cur.prize, fill: 1 } })).toFixed(2);
+  $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, SZ[k] || k]), cur.prize.size) + rng('fill', 'Fill level', 0.1, 3, 0.05, fill0, '')
     + sel('packing', 'Packing', [['loose', 'Loose'], ['tight', 'Tight-packed']], cur.prize.packing);
   document.querySelectorAll('#p-tune input[type=range]').forEach(i => i.addEventListener('input', () => { $('o-' + i.id.slice(2)).textContent = i.value + i.dataset.unit; }));
+  // fill: show it as a percentage of one full layer, and the prize count it works out to
+  const fillOut = () => { let types = [...document.querySelectorAll('#tuneTypes input:checked')].map(i => i.value);
+    if (types.length && types.every(t => cur.prize.types.includes(t)) && cur.prize.types.every(t => types.includes(t))) types = cur.prize.types; // keep the stocked mix's weights
+    const f = +$('t-fill').value, n = fillCount({ ...cur, prize: { ...cur.prize, types: types.length ? types : ['bear'], size: $('t-size').value, fill: f } });
+    $('o-fill').textContent = `${Math.round(f * 100)}% · ${n} prize${n === 1 ? '' : 's'}${f > 1.05 ? ' (piled)' : ''}`; };
+  $('t-fill').addEventListener('input', fillOut); $('t-size').addEventListener('change', fillOut); $('tuneTypes').addEventListener('change', fillOut); fillOut();
   // picking a cabinet suggests a claw that fits it (you can still override)
   const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.82, 0.0045, 0.5], jumbo: [2.4, 3.1, 6, 1.42], ufo: [1, 1.22, 0.3, 0.84] };
   $('t-format').addEventListener('change', () => { const f = FIT[$('t-format').value]; if (!f) return;
@@ -289,7 +304,8 @@ function readTune() {
   m.format = v('format'); m.tips = v('tips') || undefined; m.dropLimit = Math.min(m.dropLimit, FORMATS[m.format].TOP - 0.02);
   m.prongs = n('prongs'); m.controls = v('controls'); m.shelf = !!v('shelf'); m.music = v('music');
   const types = [...document.querySelectorAll('#tuneTypes input:checked')].map(i => i.value);
-  m.prize = { types: types.length ? types : ['bear'], size: v('size'), count: n('count'), packing: v('packing') };
+  m.prize = { types: types.length ? types : ['bear'], size: v('size'), fill: n('fill'), packing: v('packing') };
+  m.prize.count = fillCount(m); // fallback if the fill override is later cleared
   return m;
 }
 
@@ -323,6 +339,7 @@ function bindInput() {
     if (k === 'h') toggleReveal();
     if (k === 'p') togglePay();
     if (k === 'v') cycleStereo();
+    if (k === 'g') cycleStereo(ren.stereoMode === 'anaglyph' ? 'off' : 'anaglyph');
     if (k === 'm') $('sndBtn').click();
     if (k === 'b') setPlace(PLACES[(PLACES.findIndex(p => p[0] === place) + 1) % PLACES.length][0]);
     if ('12345'.includes(k)) view(Object.keys(VIEWS)[+k - 1]);
@@ -363,13 +380,28 @@ function toggleReveal() { reveal = !reveal; $('hand').classList.toggle('on', rev
 
 // ---------------- VR / stereo ----------------
 const STEREO = ['off', 'sbs', 'cross', 'anaglyph'], STL = { off: 'off', sbs: 'side-by-side', cross: 'cross-eyed', anaglyph: 'red-cyan' };
-function cycleStereo() {
-  const m = STEREO[(STEREO.indexOf(ren.stereoMode) + 1) % STEREO.length];
+function cycleStereo(to) {
+  const m = typeof to === 'string' ? to : STEREO[(STEREO.indexOf(ren.stereoMode) + 1) % STEREO.length];
   ren.setStereo(m);
+  $('agBtn').classList.toggle('on', m === 'anaglyph'); $('agPanel').hidden = m !== 'anaglyph';
   $('stBtn').textContent = 'Stereo: ' + STL[m];
   $('stage').classList.toggle('st', m !== 'off');
   $('gyBtn').hidden = m === 'off' || !('DeviceOrientationEvent' in window) || !matchMedia('(pointer:coarse)').matches;
   if (m === 'off' && ren.gyro) { ren.setGyro(false); $('gyBtn').textContent = 'Gyro look: off'; }
+}
+// coloured 3D glasses: settings persist
+let AG = { glasses: 'dubois', depth: 1.2, plane: 'claw', swap: false };
+try { Object.assign(AG, JSON.parse(localStorage.getItem('ct-anaglyph') || '{}')); } catch {}
+function setupGlasses() {
+  $('agType').value = AG.glasses; $('agDepth').value = AG.depth; $('agDepthO').textContent = AG.depth + '×'; $('agPlane').value = AG.plane; $('agSwap').checked = AG.swap;
+  ren.setAnaglyph(AG);
+  const upd = () => {
+    AG = { glasses: $('agType').value, depth: +$('agDepth').value, plane: $('agPlane').value, swap: $('agSwap').checked };
+    $('agDepthO').textContent = AG.depth + '×'; ren.setAnaglyph(AG);
+    try { localStorage.setItem('ct-anaglyph', JSON.stringify(AG)); } catch {}
+  };
+  for (const id of ['agType', 'agDepth', 'agPlane', 'agSwap']) $(id).addEventListener('input', upd);
+  $('agBtn').addEventListener('click', () => cycleStereo(ren.stereoMode === 'anaglyph' ? 'off' : 'anaglyph'));
 }
 async function toggleGyro() {
   if (ren.gyro) { ren.setGyro(false); $('gyBtn').textContent = 'Gyro look: off'; return; }
@@ -443,10 +475,10 @@ async function boot() {
   $('cards').innerHTML = PRESETS.map(p => `<button class="card" data-id="${p.id}"><b>${esc(p.name)}</b><span class="tag">${esc(p.tag)}</span><p>${esc(p.blurb)}</p></button>`).join('');
   $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c || sim.phase !== 'idle') return; const p = PRESETS.find(x => x.id === c.dataset.id); loadMachine(p.m, p); $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); });
-  $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
+  $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; fillPick = null; try { localStorage.setItem('ct-fill', 'null'); } catch {} loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
   $('payBtn').addEventListener('click', togglePay);
-  $('stBtn').addEventListener('click', cycleStereo);
+  $('stBtn').addEventListener('click', () => cycleStereo()); setupGlasses();
   // sound: unlock on the first gesture anywhere; mute button + mixer
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, audio, { once: true, capture: true });
   const sb = () => { $('sndBtn').textContent = 'Sound: ' + (snd.set.on ? 'on' : 'off'); };
@@ -459,6 +491,12 @@ async function boot() {
   $('labIn').innerHTML = rng('Skill', 'Skill: P(win | strong grip)', 5, 100, 1, 55, '%').replace(/t-Skill/g, 'labSkill').replace('o-Skill', 'o-labSkill') + rng('Luck', 'Luck: P(win | weak grip)', 0, 30, 1, 3, '%').replace(/t-Luck/g, 'labLuck').replace('o-Luck', 'o-labLuck');
   for (const id of ['labSkill', 'labLuck']) $(id).addEventListener('input', () => { $('o-' + id).textContent = $(id).value + '%'; });
   $('runLab').addEventListener('click', runLab);
+  $('fill').innerHTML = FILLS.map(([v, l]) => `<button data-f="${v}">${esc(l)}</button>`).join('');
+  $('fill').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b || sim.phase !== 'idle') return;
+    fillPick = b.dataset.f === 'null' ? null : +b.dataset.f;
+    try { localStorage.setItem('ct-fill', String(fillPick)); } catch {}
+    const m = JSON.parse(JSON.stringify(cur)); delete m.prize.fill; if (preset.m) Object.assign(m.prize, { fill: preset.m.prize.fill, count: preset.m.prize.count });
+    loadMachine(m, preset); });
   $('place').innerHTML = PLACES.map(([k, l]) => `<button data-p="${k}">${esc(l)}</button>`).join('');
   $('place').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setPlace(b.dataset.p); });
   bindInput();

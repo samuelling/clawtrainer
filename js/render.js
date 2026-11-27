@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
 import { PRIZES, SIZES } from './specs.js';
 import { CAB, CHUTE, HOLES } from './sim.js';
 
@@ -99,7 +98,8 @@ export class Renderer {
     r.xr.addEventListener('sessionend', () => { this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); if (this._saved) { this.camera.position.copy(this._saved.p); this.camera.quaternion.copy(this._saved.q); } this.board.visible = false; this.controls.update(); });
     // stereo without a headset: side-by-side (phone viewer), cross-eyed, or red-cyan anaglyph
     this.stereoMode = 'off'; this.stereoCam = new THREE.StereoCamera(); this.stereoCam.eyeSep = 0.064;
-    this.anaglyph = null; this.gyro = null;
+    this.gyro = null;
+    this.ana = { glasses: 'dubois', depth: 1.2, plane: 'claw', swap: false };
     const oc = this.controls = new OrbitControls(this.camera, canvas);
     oc.target.copy(TARGET); oc.enableDamping = true; oc.dampingFactor = 0.08;
     oc.minDistance = 0.55; oc.maxDistance = 2.4; oc.maxPolarAngle = Math.PI * 0.53; oc.minPolarAngle = 0.02;
@@ -117,7 +117,6 @@ export class Renderer {
   resize(w, h) {
     this.size = [w, h];
     this.renderer.setSize(w, h, false);
-    if (this.anaglyph) this.anaglyph.setSize(w, h), this.renderer.domElement.style.width = '', this.renderer.domElement.style.height = '';
     this.camera.aspect = (this.stereoMode === 'sbs' || this.stereoMode === 'cross') ? (w / 2) / h : w / h;
     this.camera.fov = this.camera.aspect < 0.8 ? 62 : 44;
     this.camera.updateProjectionMatrix();
@@ -638,13 +637,82 @@ export class Renderer {
 
   setStereo(mode) {
     this.stereoMode = mode;
-    if (mode === 'anaglyph' && !this.anaglyph) {
-      this.anaglyph = new AnaglyphEffect(this.renderer, ...this.size);
-      this.anaglyph.eyeSep = 0.05;
-      this.renderer.domElement.style.width = ''; this.renderer.domElement.style.height = '';
-    }
     const [w, h] = this.size; this.camera.aspect = (mode === 'sbs' || mode === 'cross') ? (w / 2) / h : w / h;
     this.camera.fov = this.camera.aspect < 0.8 ? 62 : 44; this.camera.updateProjectionMatrix();
+  }
+
+  // ---- anaglyph (coloured-glasses) stereo ----
+  // Each eye is rendered to its own HDR target, tone-mapped and sRGB-encoded in the composite
+  // shader, then mixed by a 3x3 colour matrix per eye. Matrix choice = glasses type:
+  //   dubois  red-cyan, least ghosting with colour (Dubois 2009 least-squares matrices)
+  //   half    red-cyan half-colour: left eye sees grey, so red/cyan prizes don't vanish from one eye
+  //   grey    red-cyan monochrome: no colour, cleanest depth, no retinal rivalry
+  //   redblue red-blue glasses (old paper 3D), monochrome
+  //   gm      green-magenta (TrioScopics-style), monochrome
+  // The zero-parallax ("screen") plane can sit at the claw, the prize pile or the front glass.
+  setAnaglyph(opts) { Object.assign(this.ana, opts); if (this.anaMat) this._anaMatrices(); }
+
+  _anaMatrices() {
+    const Y = [0.299, 0.587, 0.114], Z = [0, 0, 0], rows = (a, b, c) => new THREE.Matrix3().set(...a, ...b, ...c);
+    const g = this.ana.glasses, u = this.anaMat.uniforms;
+    if (g === 'dubois') {
+      u.mL.value.fromArray([0.456100, -0.0400822, -0.0152161, 0.500484, -0.0378246, -0.0205971, 0.176381, -0.0157589, -0.00546856]);
+      u.mR.value.fromArray([-0.0434706, 0.378476, -0.0721527, -0.0879388, 0.73364, -0.112961, -0.00155529, -0.0184503, 1.2264]);
+    } else if (g === 'half') { u.mL.value = rows(Y, Z, Z); u.mR.value = rows(Z, [0, 1, 0], [0, 0, 1]); }
+    else if (g === 'grey') { u.mL.value = rows(Y, Z, Z); u.mR.value = rows(Z, Y, Y); }
+    else if (g === 'redblue') { u.mL.value = rows(Y, Z, Z); u.mR.value = rows(Z, Z, Y); }
+    else if (g === 'gm') { u.mL.value = rows(Z, Y, Z); u.mR.value = rows(Y, Z, Y); }
+  }
+
+  _anaInit() {
+    const mk = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.anaRT = [mk(), mk()];
+    this.anaMat = new THREE.ShaderMaterial({
+      uniforms: { tL: { value: this.anaRT[0].texture }, tR: { value: this.anaRT[1].texture }, mL: { value: new THREE.Matrix3() }, mR: { value: new THREE.Matrix3() }, exposure: { value: 1 } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+      fragmentShader: `
+        uniform sampler2D tL, tR; uniform mat3 mL, mR; uniform float exposure; varying vec2 vUv;
+        vec3 aces(vec3 c) { // same ACES fit three.js uses on screen
+          const mat3 IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+          const mat3 OUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+          c *= exposure / 0.6; c = IN * c;
+          vec3 a = c * (c + 0.0245786) - 0.000090537, b = c * (0.983729 * c + 0.4329510) + 0.238081;
+          return clamp(OUT * (a / b), 0., 1.);
+        }
+        vec3 srgb(vec3 c) { return mix(c * 12.92, pow(c, vec3(1. / 2.4)) * 1.055 - 0.055, step(vec3(0.0031308), c)); }
+        void main() {
+          vec3 l = srgb(aces(texture2D(tL, vUv).rgb)), r = srgb(aces(texture2D(tR, vUv).rgb));
+          gl_FragColor = vec4(clamp(mL * l + mR * r, 0., 1.), 1.);
+        }`,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    this.anaScene = new THREE.Scene(); const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.anaMat); quad.frustumCulled = false; this.anaScene.add(quad);
+    this.anaCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    this._anaMatrices();
+  }
+
+  _renderAnaglyph(dt = 0.016) {
+    const r = this.renderer, a = this.ana;
+    if (!this.anaRT) this._anaInit();
+    const sz = r.getDrawingBufferSize(new THREE.Vector2());
+    for (const t of this.anaRT) if (t.width !== sz.x || t.height !== sz.y) t.setSize(sz.x, sz.y);
+    this.camera.updateMatrixWorld();
+    // where the screen sits in depth: things nearer pop out, things farther sink in
+    const p = new THREE.Vector3();
+    if (a.plane === 'claw') this.headM.getWorldPosition(p);
+    else if (a.plane === 'prizes') p.set(0, 0.06 * VK, 0);
+    else p.set(this.camera.position.x * 0.2, TARGET.y, CAB.D / 2);
+    const f = Math.max(0.2, this.camera.position.distanceTo(p));
+    this._anaFocus = this._anaFocus ? this._anaFocus + (f - this._anaFocus) * Math.min(1, dt * 6) : f;
+    this.camera.focus = this._anaFocus;
+    this.stereoCam.eyeSep = 0.064 * a.depth;
+    this.stereoCam.update(this.camera);
+    const [L, R] = a.swap ? [this.stereoCam.cameraR, this.stereoCam.cameraL] : [this.stereoCam.cameraL, this.stereoCam.cameraR];
+    r.setRenderTarget(this.anaRT[0]); r.clear(); r.render(this.scene, L);
+    r.setRenderTarget(this.anaRT[1]); r.clear(); r.render(this.scene, R);
+    r.setRenderTarget(null);
+    this.anaMat.uniforms.exposure.value = r.toneMappingExposure;
+    r.render(this.anaScene, this.anaCam);
   }
 
   // phone gyro: look around from where you stand, like a head-mounted viewer
@@ -722,9 +790,9 @@ export class Renderer {
     for (const m of this.lid) m.visible = !above;
     const r = this.renderer, m = this.stereoMode;
     if (r.xr.isPresenting || m === 'off') r.render(this.scene, this.camera);
-    else if (m === 'anaglyph') { this.anaglyph.planeDistance = this.camera.position.distanceTo(TARGET); this.anaglyph.render(this.scene, this.camera); }
+    else if (m === 'anaglyph') this._renderAnaglyph(dt);
     else { // side-by-side; cross-eyed swaps the eyes
-      this.camera.updateMatrixWorld();
+      this.camera.updateMatrixWorld(); this.stereoCam.eyeSep = 0.064;
       this.camera.focus = this.camera.position.distanceTo(TARGET);
       this.stereoCam.update(this.camera);
       const [w, h] = this.size, L = m === 'cross' ? this.stereoCam.cameraR : this.stereoCam.cameraL, Rc = m === 'cross' ? this.stereoCam.cameraL : this.stereoCam.cameraR;

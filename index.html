@@ -60,6 +60,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 .views{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;max-width:260px}
 .views button{background:rgba(13,7,22,.75);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;min-height:36px}
 .views button.on{border-color:var(--teal);color:var(--teal)}
+#agBtn.on{border-color:#ff3b3b;color:#fff;background:linear-gradient(90deg,rgba(255,40,40,.55) 50%,rgba(0,220,255,.5) 50%)}
+.agp{display:grid;gap:6px;background:rgba(13,7,22,.85);border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px;max-width:250px;pointer-events:auto}
+.agp label{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.agp select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:3px 6px;font-size:12px;max-width:150px}
+.agp[hidden]{display:none}.agp input[type=range]{width:100px}.agp .ck{justify-content:flex-start}
 .stage.st .tl,.stage.st .tr .hint,.stage.st #revealBtn,.stage.st #payBtn,.stage.st #sndBtn,.stage.st #views{display:none}
 .hint{font-size:12px;color:var(--dim);background:rgba(13,7,22,.6);padding:3px 8px;border-radius:8px}
 .hand{margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;display:none}
@@ -174,7 +179,19 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
   <div class="hud tr">
     <div class="views" id="views"></div>
     <span class="hint">Drag the scene to walk around the cabinet</span>
-    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
+    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><button id="agBtn" title="Red-cyan (or other) 3D glasses: G">🟥🟦 3D glasses</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
+    <div class="agp" id="agPanel" hidden>
+      <label>Glasses <select id="agType">
+        <option value="dubois">Red-cyan · colour</option>
+        <option value="half">Red-cyan · half colour</option>
+        <option value="grey">Red-cyan · grey (cleanest)</option>
+        <option value="redblue">Red-blue · grey</option>
+        <option value="gm">Green-magenta · grey</option>
+      </select></label>
+      <label>Depth <input type="range" id="agDepth" min="0.3" max="3" step="0.1" value="1.2"> <output id="agDepthO">1.2×</output></label>
+      <label>Screen at <select id="agPlane"><option value="claw">the claw</option><option value="prizes">the prize pile</option><option value="glass">the front glass</option></select></label>
+      <label class="ck"><input type="checkbox" id="agSwap"> Swap eyes (red lens on the right)</label>
+    </div>
     <button class="chip" id="sndBtn" style="font-size:13px">Sound: on</button>
     <button class="chip" id="payBtn" style="font-size:13px">Payout HUD: off</button>
     <button class="chip" id="revealBtn" style="font-size:13px">Show the machine's hand</button>
@@ -202,10 +219,14 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 
   <div class="pane on" id="p-machines">
     <h2>Pick a machine</h2>
-    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · stereo <kbd>V</kbd> · sound <kbd>M</kbd> · placement <kbd>B</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
+    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · stereo <kbd>V</kbd> · 3D glasses <kbd>G</kbd> · sound <kbd>M</kbd> · placement <kbd>B</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
     <h3>Where the cabinet stands</h3>
     <p class="cap">Machines usually stand in a row. A neighbour flush against yours means you can't walk round that side, only lean, and its glass, neon and stock clutter your view through the side panel. Press <kbd>B</kbd> to cycle.</p>
     <div class="seg" id="place"></div>
+    <h3>How full</h3>
+    <p class="cap">Operators stock some machines sparse and others stuffed to the glass. A sparse bed gives clean, isolated targets but more open fur for the claw to slip on; a stuffed one hides prizes under each other and wedges them, so lifts tear out of the pile. Changing the fill restocks the machine and starts a fresh session. Fine-tune it under Tune.</p>
+    <div class="seg" id="fill"></div>
+    <p class="cap" id="fillNote"></p>
     <h3>Machines</h3>
     <div class="cards" id="cards"></div>
     <h3>Sound</h3>
@@ -318,7 +339,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
     <p><b>Bridge technique.</b> The bar gap is set narrower than the box is long but wider than it is tall. So the box falls only if you stand it on end or turn it to lie along the bars. Grabbing the middle does nothing: the weak arms can't lift it. Push one end at a time and walk it across one bar; it wedges at an angle, and the next push sends it through.</p>
 
     <h3>Seeing depth</h3>
-    <p>Depth is the axis players get wrong, because from the front the pile is flat. To get it right: walk around the cabinet (drag, or the side views), use <b>Enter VR</b> on a headset (Vision Pro, Quest) to stand at a life-size cabinet and lean or step to the side, or use <b>Stereo</b>. Side-by-side works in a phone VR viewer (turn on gyro look), cross-eyed works by crossing your eyes until the two images fuse, and red-cyan works with anaglyph glasses. In VR: stick or pinch-and-drag to move, trigger or a quick pinch to insert a coin and drop.</p>
+    <p>Depth is the axis players get wrong, because from the front the pile is flat. To get it right: walk around the cabinet (drag, or the side views), use <b>Enter VR</b> on a headset (Vision Pro, Quest) to stand at a life-size cabinet and lean or step to the side, or use <b>Stereo</b>. Side-by-side works in a phone VR viewer (turn on gyro look), cross-eyed works by crossing your eyes until the two images fuse, and <b>3D glasses</b> (key <kbd>G</kbd>) works with cheap anaglyph glasses: red-cyan in colour, half colour or grey, plus red-blue and green-magenta. Grey gives the cleanest depth, because a red or cyan prize can otherwise vanish from one eye. Put the screen plane at the claw and the pile sinks behind it, so you can read how far the claw is above each prize; turn Depth up on a small screen. In VR: stick or pinch-and-drag to move, trigger or a quick pinch to insert a coin and drop.</p>
 
     <h3>Sources</h3>
     <ol class="src">

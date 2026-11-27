@@ -308,11 +308,14 @@ export class Sim {
     return pz;
   }
 
+  // the stock level this machine is filled to (a fill fraction if set, else a fixed count)
+  targetCount() { const pr = this.m.prize; return pr.fill != null ? fillCount(this.m) : pr.count; }
+
   _spawnPrizes(settle) {
     const m = this.m, pr = m.prize;
     const types = pr.types.length ? pr.types : ['bear'];
     const s = SIZES[pr.size] || 1;
-    const count = Math.round(pr.count * (pr.packing === 'tight' ? 1.35 : 1));
+    const count = Math.min(80, Math.round(this.targetCount() * (pr.packing === 'tight' ? 1.35 : 1)));
     const { W, D } = CAB;
     const placed = [];
     if (CAB.bridge) { // one box across the bars, long side spanning the gap
@@ -380,16 +383,22 @@ export class Sim {
   }
 
   // step until the pile is still (or the step budget runs out)
+  // let the stock fall into place before play: coarser steps (it's only setup), stop once still
   _settle(maxSteps) {
-    for (let k = 0; k < maxSteps; k++) {
-      this.world.step();
-      if (k > 90 && k % 30 === 0) {
+    const w = this.world, dt0 = w.timestep, it0 = w.numSolverIterations;
+    w.timestep = dt0 * 2; w.numSolverIterations = Math.min(it0, 6);
+    let k = 0;
+    for (; k < maxSteps / 2; k++) {
+      w.step();
+      if (k > 45 && k % 15 === 0) {
         let vmax = 0;
-        for (const p of this.plush) { if (!p.alive) continue; const v = p.body.linvel(); vmax = Math.max(vmax, Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z)); }
-        if (vmax < 0.01) return k;
+        for (const p of this.plush) { if (!p.alive || p.body.isSleeping()) continue; const v = p.body.linvel(); vmax = Math.max(vmax, Math.abs(v.x) + Math.abs(v.y) + Math.abs(v.z)); }
+        if (vmax < 0.02) break;
       }
     }
-    return maxSteps;
+    w.timestep = dt0; w.numSolverIterations = it0;
+    for (let j = 0; j < 30; j++) w.step(); // a few fine steps so contacts match the play timestep
+    return k * 2;
   }
 
   // deepest penetration of a prize into the cabinet's fixed geometry (negative = inside)
@@ -681,7 +690,7 @@ export class Sim {
       const pz = this._makePrize(type, SIZES[this.m.prize.size] || 1, v3(0, 0.002, CAB.bridge.zc), quatAxisAngle(v3(0, 1, 0), (Math.random() - 0.5) * 0.15), spec.palettes[Math.floor(Math.random() * spec.palettes.length)]);
       this._emit('spawn', pz); return;
     }
-    const want = this.m.prize.count;
+    const want = this.targetCount();
     const types = this.m.prize.types, s = SIZES[this.m.prize.size] || 1;
     for (let i = alive; i < want; i++) {
       const type = types[i % types.length], spec = PRIZES[type];
@@ -692,6 +701,28 @@ export class Sim {
       this._emit('spawn', pz);
     }
   }
+}
+
+// How many prizes a given fill level means for this cabinet and prize mix. Fill 1 = one loose
+// layer covering the floor (around the holes); 0.3 = sparse; 1.6+ = piled up against the glass.
+export function fillCount(m) {
+  const pr = m.prize, s = SIZES[pr.size] || 1, types = pr.types.length ? pr.types : ['bear'];
+  if (CAB.bridge) return 1;
+  const area = CAB.W * CAB.D - HOLES.reduce((a, h) => a + (h.x1 - h.x0) * (h.z1 - h.z0), 0);
+  const foot = types.reduce((a, t) => { const d = boundDims(PRIZES[t], s); return a + d[1] * d[2]; }, 0) / types.length; // lying on its biggest face
+  return Math.max(1, Math.min(70, Math.round((pr.fill ?? 1) * area * 0.8 / foot)));
+}
+
+// extents of a prize's collider parts, sorted small to large
+function boundDims(spec, s) {
+  const lo = [9, 9, 9], hi = [-9, -9, -9];
+  for (const p of spec.parts) {
+    if (p.vis) continue;
+    const ext = p.k === 'box' ? [p.c, p.h] : p.k === 'cap' ? null : p.k === 'cyl' ? [p.c, [p.r, p.hh, p.r]] : p.k === 'ring' ? [p.c, [p.R + p.r, p.R + p.r, p.R + p.r]] : [p.c, typeof p.r === 'number' ? [p.r, p.r, p.r] : p.r];
+    const add = (c, h) => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], c[i] - h[i]); hi[i] = Math.max(hi[i], c[i] + h[i]); } };
+    if (ext) add(...ext); else { add(p.a, [p.r, p.r, p.r]); add(p.b, [p.r, p.r, p.r]); }
+  }
+  return [0, 1, 2].map(i => (hi[i] - lo[i]) * s).sort((a, b) => a - b);
 }
 
 function boundSphere(spec, s) {
