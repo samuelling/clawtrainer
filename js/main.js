@@ -13,6 +13,8 @@ let sim, ren, eng, cur, preset, reveal = false, haul = [];
 const input = { x: 0, z: 0, drop: false, hold: false };
 const keys = new Set();
 let lastPlay = null, crowdLog = [];
+let payHud = false; try { payHud = localStorage.getItem('ct-payout-hud') === '1'; } catch {}
+let payoutT = 0;
 
 // ---------------- audio (tiny synth) ----------------
 let ac = null, hum = null;
@@ -86,7 +88,7 @@ function toast(title, body, ms = 3400) {
 
 function handleEvents() {
   for (const e of sim.events.splice(0)) {
-    if (e.type === 'phase') { setAct(); if (e.data === 'drop') blip([300, 220], 0.15, 'sawtooth', 0.03); if (e.data === 'close') blip([180], 0.2, 'square', 0.04); }
+    if (e.type === 'phase') { setAct(); if (e.data === 'close') payoutBanner(); if (e.data === 'drop') blip([300, 220], 0.15, 'sawtooth', 0.03); if (e.data === 'close') blip([180], 0.2, 'square', 0.04); }
     else if (e.type === 'spawn') ren.addPlush(e.data);
     else if (e.type === 'win') { ren.flash(); haul.push(e.data.type); blip([784, 988, 1175, 1568], 0.11, 'square', 0.06); }
     else if (e.type === 'slip') { const d = e.data; lastSlip = { cap: d.cap, need: d.need }; }
@@ -105,6 +107,7 @@ function endPlay(res) {
   else if (res.outcome === 'dropped') toast('Dropped it', `${esc(kind)} · ${esc(volts)}${lastSlip ? `<br>Slipped: grip ${lastSlip.cap.toFixed(2)} N &lt; load ${lastSlip.need.toFixed(2)} N` : ''}`);
   else toast('Missed', `${esc(kind)} · ${esc(volts)}<br>Nothing got lifted. Check depth from the side.`);
   lastSlip = null; lastPlay = null;
+  clearTimeout(payoutT); payoutT = setTimeout(() => $('payout').classList.remove('on'), 1400);
   renderStats(); setAct();
 }
 
@@ -128,8 +131,43 @@ function hud() {
   } else { $('gCap').style.width = '0'; $('gLoad').style.left = '0'; $('hGrip').textContent = ''; }
 }
 
+// ---------------- payout HUD ----------------
+// "Payout grab" = a play the board chose to give full strength (or, on adaptive boards, a boosted one).
+const isPayout = (h) => cur.payout.mode === 'auto' ? (h.vMul || 1) >= 1.05 : !!h.strong;
+function payoutBanner() {
+  if (!payHud || !lastPlay || cur.payout.mode === 'fair') return;
+  if (!isPayout(lastPlay)) return;
+  const b = $('payout');
+  b.textContent = cur.payout.mode === 'auto' ? `BOOSTED GRAB ×${lastPlay.vMul.toFixed(2)}` : 'PAYOUT GRAB';
+  clearTimeout(payoutT); b.classList.add('on');
+  blip([523, 659, 784, 1047], 0.07, 'triangle', 0.05);
+}
+function renderTally() {
+  $('tally').classList.toggle('on', payHud);
+  $('payBtn').textContent = 'Payout HUD: ' + (payHud ? 'on' : 'off');
+  if (!payHud) return;
+  const H = eng.hist;
+  let fail = 0, total = 0;
+  for (let i = H.length - 1; i >= 0; i--) { if (H[i].ghost) continue; if (H[i].won) break; fail++; }
+  for (const h of H) if (!h.ghost && !h.won) total++;
+  $('tFail').textContent = fail;
+  $('tFailL').textContent = `failed grab${fail === 1 ? '' : 's'} in a row · ${total} total`;
+  if (cur.payout.mode === 'fair') { $('tSince').textContent = '–'; $('tSinceL').textContent = 'no payout logic on this machine'; return; }
+  let k = 0, seen = false;
+  for (let i = H.length - 1; i >= 0; i--) { if (isPayout(H[i])) { seen = true; break; } k++; }
+  $('tSince').textContent = k;
+  $('tSinceL').textContent = seen ? `play${k === 1 ? '' : 's'} since the last payout grab` : `play${k === 1 ? '' : 's'}, no payout grab yet`;
+}
+function togglePay() {
+  payHud = !payHud;
+  try { localStorage.setItem('ct-payout-hud', payHud ? '1' : '0'); } catch {}
+  if (!payHud) $('payout').classList.remove('on');
+  renderTally();
+}
+
 // ---------------- stats ----------------
 function renderStats() {
+  renderTally();
   const mine = eng.hist.filter(h => !h.ghost);
   const plays = mine.length, wins = mine.reduce((a, h) => a + (h.won || 0), 0), strong = mine.filter(h => h.strong).length;
   const spent = plays * cur.payout.playCost;
@@ -277,6 +315,7 @@ function bindInput() {
     if (k === ' ' || k === 'enter') { e.preventDefault(); if (!e.repeat) { if (cur.controls === 'oneshot' && ['shotX', 'shotZ'].includes(sim.phase)) keys.add('hold'); else act(); } if (cur.controls === 'oneshot') keys.add('hold'); return; }
     if (k === 'c') coin();
     if (k === 'h') toggleReveal();
+    if (k === 'p') togglePay();
     if ('12345'.includes(k)) view(Object.keys(VIEWS)[+k - 1]);
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { e.preventDefault(); keys.add(k); }
   });
@@ -318,6 +357,7 @@ async function boot() {
   $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); });
   $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
+  $('payBtn').addEventListener('click', togglePay);
   $('crowd5').addEventListener('click', () => crowd(5)); $('crowd1').addEventListener('click', () => crowd(1));
   $('labIn').innerHTML = rng('Skill', 'Skill: P(win | strong grip)', 5, 100, 1, 55, '%').replace(/t-Skill/g, 'labSkill').replace('o-Skill', 'o-labSkill') + rng('Luck', 'Luck: P(win | weak grip)', 0, 30, 1, 3, '%').replace(/t-Luck/g, 'labLuck').replace('o-Luck', 'o-labLuck');
   for (const id of ['labSkill', 'labLuck']) $(id).addEventListener('input', () => { $('o-' + id).textContent = $(id).value + '%'; });
