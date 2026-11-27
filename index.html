@@ -40,7 +40,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr)}
 .views{display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;max-width:260px}
 .views button{background:rgba(13,7,22,.75);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;min-height:36px}
 .views button.on{border-color:var(--teal);color:var(--teal)}
-.stage.st .tl,.stage.st .tr .hint,.stage.st #revealBtn,.stage.st #payBtn,.stage.st #views{display:none}
+.stage.st .tl,.stage.st .tr .hint,.stage.st #revealBtn,.stage.st #payBtn,.stage.st #sndBtn,.stage.st #views{display:none}
 .hint{font-size:12px;color:var(--dim);background:rgba(13,7,22,.6);padding:3px 8px;border-radius:8px}
 .hand{margin-top:8px;background:rgba(13,7,22,.82);border:1px solid var(--line);border-radius:14px;padding:10px 12px;font-size:13px;display:none}
 .hand.on{display:block}
@@ -92,6 +92,9 @@ label.f{display:flex;flex-direction:column;font-size:13px;color:var(--dim);gap:4
 label.f output{color:var(--gold);font-variant-numeric:tabular-nums}
 input[type=range]{width:100%;accent-color:var(--pink);height:28px}
 select,input[type=number]{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:16px}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.seg button{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-height:44px;font-size:14px}
+.seg button.on{border-color:var(--teal);color:var(--teal)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips label{display:flex;gap:6px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:6px 10px;font-size:14px}
 .btn{background:var(--pink);color:#fff;border:0;border-radius:12px;padding:11px 16px;font-weight:700;min-height:44px}
@@ -118,7 +121,7 @@ th{color:var(--teal);font-weight:700}
 kbd{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:0 5px;font-size:12px}
 .note{border-left:3px solid var(--gold);padding:6px 12px;background:var(--panel2);border-radius:0 10px 10px 0;font-size:14px;margin:10px 0 14px}
 ol.src{font-size:13px;color:var(--dim);padding-left:20px}
-@media(max-width:600px){.tr{left:auto;max-width:62%}.views{flex-wrap:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}.views button{flex:none}.tr .hint{display:none}#revealBtn,#payBtn{font-size:12px!important;padding:4px 10px}.tally b{font-size:18px}.pad{width:104px;height:104px}.big{width:92px;height:92px;font-size:13px}.views button{padding:6px 8px;font-size:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tl{max-width:56%}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--teal)}}
+@media(max-width:600px){.tr{left:auto;max-width:62%}.views{flex-wrap:nowrap;overflow-x:auto;max-width:100%;justify-content:flex-start}.views button{flex:none}.tr .hint{display:none}#revealBtn,#payBtn,#sndBtn{font-size:12px!important;padding:4px 10px}.tally b{font-size:18px}.pad{width:104px;height:104px}.big{width:92px;height:92px;font-size:13px}.views button{padding:6px 8px;font-size:12px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.tl{max-width:56%}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--teal)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.payout.on{animation:none}}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -150,6 +153,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
     <div class="views" id="views"></div>
     <span class="hint">Drag the scene to walk around the cabinet</span>
     <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
+    <button class="chip" id="sndBtn" style="font-size:13px">Sound: on</button>
     <button class="chip" id="payBtn" style="font-size:13px">Payout HUD: off</button>
     <button class="chip" id="revealBtn" style="font-size:13px">Show the machine's hand</button>
   </div>
@@ -176,8 +180,20 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 
   <div class="pane on" id="p-machines">
     <h2>Pick a machine</h2>
-    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · stereo <kbd>V</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
+    <p class="kbd">Move <kbd>←↑↓→</kbd>/<kbd>WASD</kbd> · drop <kbd>Space</kbd> · coin <kbd>C</kbd> · views <kbd>1</kbd>–<kbd>5</kbd> · stereo <kbd>V</kbd> · sound <kbd>M</kbd> · placement <kbd>B</kbd> · payout HUD <kbd>P</kbd> · machine's hand <kbd>H</kbd></p>
+    <h3>Where the cabinet stands</h3>
+    <p class="cap">Machines usually stand in a row. A neighbour flush against yours means you can't walk round that side, only lean, and its glass, neon and stock clutter your view through the side panel. Press <kbd>B</kbd> to cycle.</p>
+    <div class="seg" id="place"></div>
+    <h3>Machines</h3>
     <div class="cards" id="cards"></div>
+    <h3>Sound</h3>
+    <p class="cap">Everything is synthesised live. Each machine type plays original music in the genre you'd typically hear from it (arcade chiptune, kawaii J-pop, carnival calliope, C-pop, Euro-dance, Vegas lounge, 8-bit gacha, ragtime, dark synthwave), and the tune speeds up in the last 10 seconds. You'll also hear, the motors, the claw coil, the prize chute and the arcade around you. Listen to the coil: its buzz gets louder with voltage, so a strong grip sounds stronger, just as on a real machine. In VR the cabinet's sound is positional.</p>
+    <div class="grid2">
+      <label class="f">Music<input type="range" id="mix-music" min="0" max="100" step="1"></label>
+      <label class="f">Machine sounds<input type="range" id="mix-sfx" min="0" max="100" step="1"></label>
+      <label class="f">Arcade ambience<input type="range" id="mix-amb" min="0" max="100" step="1"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input type="checkbox" id="mix-voice" style="width:22px;height:22px"> Announcer voice</label>
+    </div>
   </div>
 
   <div class="pane" id="p-tune">
@@ -259,6 +275,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
       <li><b>Watch first.</b> Count plays since the last grip that squeezed hard and held to the top.</li>
       <li><b>Test the mode.</b> Two strong grips close together rule out a strict counter.</li>
       <li><b>Wasted strong grips.</b> On boards that reset only when a prize drops, a fumbled strong play means the next one is strong too.</li>
+      <li><b>Listen.</b> The claw coil buzzes while energised, and the buzz gets louder with voltage. On many machines a strong grip is audible, and a winch that bogs down on the way up is carrying weight.</li>
       <li><b>Walk around the cabinet.</b> Depth is the hard axis. Look from the side, and use the claw's shadow from the top LEDs.</li>
       <li><b>Pick well.</b> Near the chute, loose, upright, with a neck or limbs to hook. Avoid packed, oversized or slippery prizes.</li>
       <li><b>Adaptive boards:</b> walk away after someone else wins.</li>

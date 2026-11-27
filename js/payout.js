@@ -10,7 +10,7 @@ export const DEFAULTS = {
   // motion
   dropLimit: 0.78, gantrySpeed: 0.2, gantryAccel: 1.0, timer: 30, controls: 'joystick',
   // cabinet + stock
-  fabricGrip: 1, chuteLip: 0.04, shelf: false,
+  fabricGrip: 1, chuteLip: 0.04, shelf: false, music: 'arcade',
   prize: { types: ['bear', 'bunny', 'duck'], size: 'M', count: 16, packing: 'loose' },
   payout: { mode: 'fair', N: 10, p: 0.1, playCost: 1, prizeCost: 3, payoutPct: 30, resetOn: 'strong', guarantee: 20, gain: 0.35 },
 };
@@ -32,47 +32,47 @@ export const PRESETS = [
   {
     id: 'trainer', name: 'Honest Crane', tag: 'Fair · 3-prong',
     blurb: 'No payout control: every play gets the same 44V grip. Use it to learn aim, depth and where to grab.',
-    m: mk({ pickupV: 44, carryV: 44, payout: { mode: 'fair' } }),
+    m: mk({ music: 'arcade', pickupV: 44, carryV: 44, payout: { mode: 'fair' } }),
   },
   {
     id: 'neon', name: 'Neon Plush (1 in 6)', tag: 'Cycle · 2-prong',
     blurb: 'Modelled on the 2-prong cabinet in your photo, with the "1 out of 6" the operator quoted. One strong play is hidden in each block of six, so a losing streak really does raise the odds.',
-    m: mk({ prongs: 2, prongLen: 1.45, pickupV: 34, carryV: 14, strongV: 48, chuteLip: 0.05, prize: { types: ['bunny', 'blob', 'duck'], count: 16 }, payout: { mode: 'deck', N: 6, playCost: 1.25 } }),
+    m: mk({ music: 'kawaii', prongs: 2, prongLen: 1.45, pickupV: 34, carryV: 14, strongV: 48, chuteLip: 0.05, prize: { types: ['bunny', 'blob', 'duck'], count: 16 }, payout: { mode: 'deck', N: 6, playCost: 1.25 } }),
   },
   {
     id: 'mall', name: 'Mall Classic', tag: 'Every 10th · 3-prong',
     blurb: 'Grip strong at the bottom, weak once moving, and full strength from grab to drop-off on every 10th play. This is the documented default on some US boards.',
-    m: mk({ pickupV: 40, carryV: 16, strongV: 46, payout: { mode: 'everyN', N: 10, playCost: 1 } }),
+    m: mk({ music: 'carnival', pickupV: 40, carryV: 16, strongV: 46, payout: { mode: 'everyN', N: 10, playCost: 1 } }),
   },
   {
     id: 'profit', name: 'Profit Mode', tag: 'Accumulator · 3-prong',
     blurb: 'Coin value, prize cost and payout % go into the menu, and the board works out when to send full strength. $1 a play, a $4 prize and 25% payout gives a strong grip about every 16 plays.',
-    m: mk({ pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'profit', playCost: 1, prizeCost: 4, payoutPct: 25 } }),
+    m: mk({ music: 'cpop', pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'profit', playCost: 1, prizeCost: 4, payoutPct: 25 } }),
   },
   {
     id: 'auto', name: 'Auto Claw', tag: 'Adaptive · 3-prong',
     blurb: 'Like "automatic mode" boards: no discrete strong plays. Claw power is nudged after every play to hold the payout near a target (manuals quote 20–50%). Win a few, and it gets weaker.',
-    m: mk({ pickupV: 34, carryV: 30, strongV: 48, payout: { mode: 'auto', playCost: 1, prizeCost: 3, payoutPct: 30, gain: 0.35 } }),
+    m: mk({ music: 'eurodance', pickupV: 34, carryV: 30, strongV: 48, payout: { mode: 'auto', playCost: 1, prizeCost: 3, payoutPct: 30, gain: 0.35 } }),
   },
   {
     id: 'dice', name: 'Dice Box', tag: 'Independent 1/8',
     blurb: 'Every play rolls the same 1-in-8 odds. Here streak-watching is the gambler\'s fallacy, which makes it a good control condition.',
-    m: mk({ pickupV: 38, carryV: 12, strongV: 48, payout: { mode: 'random', N: 8 } }),
+    m: mk({ music: 'lounge', pickupV: 38, carryV: 12, strongV: 48, payout: { mode: 'random', N: 8 } }),
   },
   {
     id: 'pity', name: 'Pity Timer', tag: 'Random + guarantee',
     blurb: 'A 1-in-15 roll each play, plus a guaranteed strong grip after 20 plays without one ("pay til win" style).',
-    m: mk({ pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'pity', N: 15, guarantee: 20 } }),
+    m: mk({ music: 'gacha', pickupV: 36, carryV: 12, strongV: 48, payout: { mode: 'pity', N: 15, guarantee: 20 } }),
   },
   {
     id: 'oneshot', name: 'Two-Button Oldie', tag: 'One-shot controls',
     blurb: 'An old-school cabinet: hold ▶ once to move right, then hold ▲ once to move back, no corrections. The grip is fair-ish but your aim is committed.',
-    m: mk({ controls: 'oneshot', pickupV: 42, carryV: 30, payout: { mode: 'fair' }, timer: 20 }),
+    m: mk({ music: 'ragtime', controls: 'oneshot', pickupV: 42, carryV: 30, payout: { mode: 'fair' }, timer: 20 }),
   },
   {
     id: 'shark', name: 'The Shark', tag: 'Everything rigged',
     blurb: 'Every knob turned against you: tight-packed oversized plush, slippery fabric, high chute guard, short drop limit, jerky gantry, weak carry and a 15% profit setting.',
-    m: mk({ pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.6, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,
+    m: mk({ music: 'darkwave', pickupV: 30, carryV: 9, strongV: 44, dropLimit: 0.6, gantryAccel: 4, chuteLip: 0.13, fabricGrip: 0.55, openAngle: 0.85,
       prize: { types: ['bear', 'longcat', 'box'], size: 'L', count: 11, packing: 'tight' }, payout: { mode: 'profit', playCost: 2, prizeCost: 9, payoutPct: 15 } }),
   },
 ];

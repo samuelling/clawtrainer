@@ -3,6 +3,7 @@ import { Sim } from './sim.js';
 import { Renderer, VIEWS } from './render.js';
 import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
 import { PRIZES, PRIZE_KEYS, SIZES } from './specs.js';
+import { Sound, STYLES } from './audio.js';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -16,25 +17,9 @@ let lastPlay = null, crowdLog = [];
 let payHud = false; try { payHud = localStorage.getItem('ct-payout-hud') === '1'; } catch {}
 let payoutT = 0;
 
-// ---------------- audio (tiny synth) ----------------
-let ac = null, hum = null;
-function audio() {
-  if (ac) return;
-  try {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
-    const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
-    o.type = 'sawtooth'; o.frequency.value = 70; f.type = 'lowpass'; f.frequency.value = 400; g.gain.value = 0;
-    o.connect(f).connect(g).connect(ac.destination); o.start(); hum = { o, g };
-  } catch { ac = null; }
-}
-function blip(freqs, dur = 0.09, type = 'square', vol = 0.05) {
-  if (!ac) return;
-  freqs.forEach((fr, i) => {
-    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + i * dur;
-    o.type = type; o.frequency.value = fr; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.95);
-    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
-  });
-}
+// ---------------- sound (all synthesised, see audio.js) ----------------
+const snd = new Sound();
+function audio() { snd.unlock(); }
 
 // ---------------- machine lifecycle ----------------
 function loadMachine(m, meta) {
@@ -43,6 +28,7 @@ function loadMachine(m, meta) {
   ren.setCabinet(cur); ren.buildClaw(sim); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
   eng = new Engine(cur.payout);
+  snd.setStyle(cur.music || 'arcade');
   haul = []; crowdLog = []; lastPlay = null;
   $('mName').textContent = meta.name; $('mTag').textContent = meta.tag;
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.id === meta.id));
@@ -60,13 +46,13 @@ function coin() {
   const play = eng.decide();
   lastPlay = play;
   sim.coin(play);
-  blip([1320, 1760], 0.07, 'triangle', 0.06);
+  snd.coin();
   setAct();
 }
 
 function act() {
   if (sim.phase === 'idle') coin();
-  else if (sim.phase === 'aim') { input.drop = true; blip([440], 0.12, 'square', 0.04); }
+  else if (sim.phase === 'aim') { input.drop = true; snd.beep(660); }
 }
 
 function setAct() {
@@ -88,14 +74,14 @@ function toast(title, body, ms = 3400) {
 
 function handleEvents() {
   for (const e of sim.events.splice(0)) {
-    if (e.type === 'phase') { setAct(); if (e.data === 'close') payoutBanner(); if (e.data === 'drop') blip([300, 220], 0.15, 'sawtooth', 0.03); if (e.data === 'close') blip([180], 0.2, 'square', 0.04); }
+    if (e.type === 'phase') { setAct(); if (e.data === 'close') { snd.thump(); snd.clack(); payoutBanner(); } if (e.data === 'release') snd.release(); }
     else if (e.type === 'spawn') ren.addPlush(e.data);
-    else if (e.type === 'win') { ren.flash(); haul.push(e.data.type); blip([784, 988, 1175, 1568], 0.11, 'square', 0.06); }
+    else if (e.type === 'win') { ren.flash(); haul.push(e.data.type); snd.prize(); }
     else if (e.type === 'slip') { const d = e.data; lastSlip = { cap: d.cap, need: d.need }; }
     else if (e.type === 'end') endPlay(e.data);
   }
 }
-let lastSlip = null;
+let lastSlip = null, idleT = 0;
 
 function endPlay(res) {
   eng.settle(res);
@@ -106,6 +92,8 @@ function endPlay(res) {
   if (res.outcome === 'win') toast('Winner!', `${esc(kind)} · ${esc(volts)}`);
   else if (res.outcome === 'dropped') toast('Dropped it', `${esc(kind)} · ${esc(volts)}${lastSlip ? `<br>Slipped: grip ${lastSlip.cap.toFixed(2)} N &lt; load ${lastSlip.need.toFixed(2)} N` : ''}`);
   else toast('Missed', `${esc(kind)} · ${esc(volts)}<br>Nothing got lifted. Check depth from the side.`);
+  if (res.outcome !== 'win') snd.lose(res.outcome === 'dropped');
+  clearTimeout(idleT); idleT = setTimeout(() => { if (sim.phase === 'idle') snd.idle(); }, 6000);
   lastSlip = null; lastPlay = null;
   clearTimeout(payoutT); payoutT = setTimeout(() => $('payout').classList.remove('on'), 1400);
   renderStats(); setAct();
@@ -148,7 +136,7 @@ function payoutBanner() {
   const b = $('payout');
   b.textContent = cur.payout.mode === 'auto' ? `BOOSTED GRAB ×${lastPlay.vMul.toFixed(2)}` : 'PAYOUT GRAB';
   clearTimeout(payoutT); b.classList.add('on');
-  blip([523, 659, 784, 1047], 0.07, 'triangle', 0.05);
+  snd.payout();
 }
 function renderTally() {
   $('tally').classList.toggle('on', payHud);
@@ -275,7 +263,8 @@ function buildTune() {
     + rng('gantryAccel', 'Gantry jerk', 0.5, 6, 0.1, cur.gantryAccel, ' m/s²') + rng('chuteLip', 'Chute guard', 0.01, 0.18, 0.01, cur.chuteLip, ' m')
     + rng('fabricGrip', 'Fabric grip', 0.3, 1.5, 0.05, cur.fabricGrip, '×') + rng('timer', 'Game timer', 5, 60, 1, cur.timer, 's')
     + sel('controls', 'Controls', [['joystick', 'Joystick'], ['oneshot', 'Two-button one-shot']], cur.controls)
-    + sel('shelf', 'Display shelf', [['', 'none'], ['1', 'yes']], cur.shelf ? '1' : '');
+    + sel('shelf', 'Display shelf', [['', 'none'], ['1', 'yes']], cur.shelf ? '1' : '')
+    + sel('music', 'Cabinet music', Object.entries(STYLES).map(([k, v]) => [k, v.label]), cur.music || 'arcade');
   $('tuneTypes').innerHTML = PRIZE_KEYS.map(k => `<label title="${esc(PRIZES[k].note)}"><input type="checkbox" value="${k}" ${cur.prize.types.includes(k) ? 'checked' : ''}> ${esc(PRIZES[k].label)}</label>`).join('');
   $('tunePrize').innerHTML = sel('size', 'Size', Object.keys(SIZES).map(k => [k, k]), cur.prize.size) + rng('count', 'How many', 4, 28, 1, cur.prize.count)
     + sel('packing', 'Packing', [['loose', 'Loose'], ['tight', 'Tight-packed']], cur.prize.packing);
@@ -289,7 +278,7 @@ function readTune() {
   Object.assign(m, cur);
   m.payout = { ...cur.payout, mode: v('mode'), N: n('N'), guarantee: n('guarantee'), playCost: n('playCost'), prizeCost: n('prizeCost'), payoutPct: n('payoutPct'), resetOn: v('resetOn') };
   for (const k of ['pickupV', 'carryV', 'strongV', 'holdTime', 'openAngle', 'prongLen', 'dropLimit', 'gantrySpeed', 'gantryAccel', 'chuteLip', 'fabricGrip', 'timer']) m[k] = n(k);
-  m.prongs = n('prongs'); m.controls = v('controls'); m.shelf = !!v('shelf');
+  m.prongs = n('prongs'); m.controls = v('controls'); m.shelf = !!v('shelf'); m.music = v('music');
   const types = [...document.querySelectorAll('#tuneTypes input:checked')].map(i => i.value);
   m.prize = { types: types.length ? types : ['bear'], size: v('size'), count: n('count'), packing: v('packing') };
   return m;
@@ -325,6 +314,8 @@ function bindInput() {
     if (k === 'h') toggleReveal();
     if (k === 'p') togglePay();
     if (k === 'v') cycleStereo();
+    if (k === 'm') $('sndBtn').click();
+    if (k === 'b') setPlace(PLACES[(PLACES.findIndex(p => p[0] === place) + 1) % PLACES.length][0]);
     if ('12345'.includes(k)) view(Object.keys(VIEWS)[+k - 1]);
     if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'w', 'a', 's', 'd'].includes(k)) { e.preventDefault(); keys.add(k); }
   });
@@ -343,14 +334,22 @@ function readInput() {
   input.hold = cur.controls === 'oneshot' && (keys.has('hold') || (shotHeld === 'shotX' && sim.phase === 'shotX') || (shotHeld === 'shotZ' && sim.phase === 'shotZ'));
   sim.input.x = x; sim.input.z = z; sim.input.hold = input.hold;
   if (input.drop) { sim.input.drop = true; input.drop = false; }
-  if (hum && ac) {
-    const sp = Math.hypot(sim.gv.x, sim.gv.z) + (['drop', 'rise'].includes(sim.phase) ? 0.15 : 0);
-    hum.g.gain.setTargetAtTime(Math.min(0.05, sp * 0.25), ac.currentTime, 0.05);
-    hum.o.frequency.setTargetAtTime(60 + sp * 220, ac.currentTime, 0.05);
-  }
 }
 
-function view(name) { ren.view(name); document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name)); }
+function view(name) {
+  const blocked = ren.view(name);
+  document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === name));
+  if (blocked) toast('Blocked', 'The next machine is in the way. This is as far as you can lean.', 2200);
+}
+// cabinet placement: alone, or flush against neighbours (which blocks walking round that side)
+const PLACES = [['none', 'Alone'], ['left', 'Machine on the left'], ['right', 'Machine on the right'], ['both', 'Middle of a row']];
+let place = 'none'; try { place = localStorage.getItem('ct-place') || 'none'; } catch {}
+function setPlace(mode) {
+  place = mode; ren.setNeighbors(mode); ren.setReach(mode);
+  document.querySelectorAll('#place button').forEach(b => b.classList.toggle('on', b.dataset.p === mode));
+  document.querySelectorAll('#views button').forEach(b => { const bl = (b.dataset.v === 'left' && (mode === 'left' || mode === 'both')) || (b.dataset.v === 'right' && (mode === 'right' || mode === 'both')); b.textContent = VIEWS[b.dataset.v].label.replace('side', bl ? 'lean' : 'side').replace('Left lean', 'Lean left').replace('Right lean', 'Lean right'); });
+  try { localStorage.setItem('ct-place', mode); } catch {}
+}
 function toggleReveal() { reveal = !reveal; $('hand').classList.toggle('on', reveal); $('revealBtn').textContent = reveal ? "Hide the machine's hand" : "Show the machine's hand"; }
 
 // ---------------- VR / stereo ----------------
@@ -439,16 +438,25 @@ async function boot() {
   $('revealBtn').addEventListener('click', toggleReveal);
   $('payBtn').addEventListener('click', togglePay);
   $('stBtn').addEventListener('click', cycleStereo);
+  // sound: unlock on the first gesture anywhere; mute button + mixer
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, audio, { once: true, capture: true });
+  const sb = () => { $('sndBtn').textContent = 'Sound: ' + (snd.set.on ? 'on' : 'off'); };
+  $('sndBtn').addEventListener('click', () => { audio(); snd.set.on = !snd.set.on; snd.apply(); snd.save(); sb(); }); sb();
+  for (const k of ['music', 'sfx', 'amb']) { const el = $('mix-' + k); el.value = Math.round(snd.set[k] * 100); el.addEventListener('input', () => { audio(); snd.set[k] = el.value / 100; snd.apply(); snd.save(); }); }
+  $('mix-voice').checked = snd.set.voice; $('mix-voice').addEventListener('change', (e) => { snd.set.voice = e.target.checked; snd.save(); if (e.target.checked) { audio(); snd.say('Good luck!'); } });
   $('gyBtn').addEventListener('click', toggleGyro);
   setupVR();
   $('crowd5').addEventListener('click', () => crowd(5)); $('crowd1').addEventListener('click', () => crowd(1));
   $('labIn').innerHTML = rng('Skill', 'Skill: P(win | strong grip)', 5, 100, 1, 55, '%').replace(/t-Skill/g, 'labSkill').replace('o-Skill', 'o-labSkill') + rng('Luck', 'Luck: P(win | weak grip)', 0, 30, 1, 3, '%').replace(/t-Luck/g, 'labLuck').replace('o-Luck', 'o-labLuck');
   for (const id of ['labSkill', 'labLuck']) $(id).addEventListener('input', () => { $('o-' + id).textContent = $(id).value + '%'; });
   $('runLab').addEventListener('click', runLab);
+  $('place').innerHTML = PLACES.map(([k, l]) => `<button data-p="${k}">${esc(l)}</button>`).join('');
+  $('place').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setPlace(b.dataset.p); });
   bindInput();
   let startId = 'trainer'; try { startId = localStorage.getItem('ct-machine') || 'trainer'; } catch {}
   const p0 = PRESETS.find(p => p.id === startId) || PRESETS[0];
   loadMachine(p0.m, p0);
+  setPlace(place);
   $('loading').remove();
   let last = performance.now();
   const loop = (now = performance.now()) => {
@@ -459,6 +467,9 @@ async function boot() {
     ren.sync(sim, input);
     hud();
     ren.frame();
+    const gi = sim.gripInfo;
+    snd.update({ speed: Math.hypot(sim.gv.x, sim.gv.z), winch: sim.phase === 'drop' ? -1 : sim.phase === 'rise' ? 1 : 0,
+      load: gi && gi.state === 'holding' ? gi.weight : 0, volt: sim.volt, timeLeft: sim.timeLeft ?? 99, phase: sim.phase, cam: ren.camera });
   };
   ren.renderer.setAnimationLoop(loop); // drives both normal frames and XR frames
   window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine };

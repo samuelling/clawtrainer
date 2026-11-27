@@ -81,9 +81,25 @@ export class Renderer {
     this.camera.updateProjectionMatrix();
   }
 
+  // how far you can lean/walk around given the neighbours
+  setReach(mode) {
+    const lean = 0.5, c = this.controls;
+    c.minAzimuthAngle = mode === 'left' || mode === 'both' ? -lean : -Infinity;
+    c.maxAzimuthAngle = mode === 'right' || mode === 'both' ? lean : Infinity;
+    if (mode === 'none') { c.minAzimuthAngle = -Infinity; c.maxAzimuthAngle = Infinity; }
+    this.reach = mode;
+  }
+
   view(name) {
     const v = VIEWS[name]; if (!v) return;
-    this.flyTo = { from: this.camera.position.clone(), to: new THREE.Vector3(...v.pos), t: 0 };
+    let to = new THREE.Vector3(...v.pos);
+    const blocked = (name === 'left' && (this.reach === 'left' || this.reach === 'both')) || (name === 'right' && (this.reach === 'right' || this.reach === 'both'));
+    if (blocked) { // can't walk round: lean as far as the next cabinet allows
+      const a = (name === 'left' ? -1 : 1) * 0.49, r = 1.38, el = 0.33;
+      to = new THREE.Vector3(TARGET.x + r * Math.sin(a) * Math.cos(el), TARGET.y + r * Math.sin(el), TARGET.z + r * Math.cos(a) * Math.cos(el));
+    }
+    this.flyTo = { from: this.camera.position.clone(), to, t: 0 };
+    return blocked;
   }
 
   _lights() {
@@ -200,8 +216,8 @@ export class Renderer {
     floor.rotation.x = -Math.PI / 2; floor.position.y = -0.67; floor.receiveShadow = true; s.add(floor);
     for (const sx of [-1, 1]) {
       const nb = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 1.85, D + 0.12, 3, 0.02), new THREE.MeshStandardMaterial({ color: 0x2a1838, roughness: 0.5 }));
-      nb.position.set(sx * 1.9, 0.25, -0.35); s.add(nb);
-      const ns = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.3, 0.012), this._neon(sx < 0 ? 0x5ad1ff : 0xffd23f, 2.6)); ns.position.set(sx * 1.9 - sx * 0.47, 0.35, -0.35 + D / 2 + 0.06); s.add(ns);
+      nb.position.set(sx * 1.9, 0.25, -0.35); s.add(nb); (this.farCabs ||= []).push(nb);
+      const ns = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.3, 0.012), this._neon(sx < 0 ? 0x5ad1ff : 0xffd23f, 2.6)); ns.position.set(sx * 1.9 - sx * 0.47, 0.35, -0.35 + D / 2 + 0.06); s.add(ns); this.farCabs.push(ns);
     }
   }
 
@@ -273,7 +289,13 @@ export class Renderer {
   }
 
   addPlush(p) {
-    const spec = PRIZES[p.type], s = p.s, [c0, c1] = p.palette;
+    const grp = this._plushGroup(p.type, p.s, p.palette);
+    this.scene.add(grp);
+    this.plushMeshes.set(p.id, { grp, p });
+  }
+
+  _plushGroup(type, s, palette, shadows = true) {
+    const spec = PRIZES[type], [c0, c1] = palette;
     const grp = new THREE.Group();
     for (const part of spec.parts) {
       let mesh, mat = this._plushMat(part.m === 'plastic' ? 'plastic' : part.m, c0, c1);
@@ -305,8 +327,53 @@ export class Renderer {
       const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.012 * s, 0.022 * s), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.8 }));
       tag.position.set(0.03 * s, 0.02 * s, -0.04 * s); tag.rotation.set(0.3, 0.6, 0); grp.add(tag);
     }
-    this.scene.add(grp);
-    this.plushMeshes.set(p.id, { grp, p });
+    if (!shadows) grp.traverse(o => { o.castShadow = false; });
+    return grp;
+  }
+
+  // Neighbouring cabinets, flush against this one: they block walking around, and you see
+  // their glass, neon and stock through your side panels — like a real row of machines.
+  setNeighbors(mode) {
+    for (const g of this.neighbors || []) this.scene.remove(g);
+    this.neighbors = [];
+    const sides = mode === 'both' ? [-1, 1] : mode === 'left' ? [-1] : mode === 'right' ? [1] : [];
+    for (const sx of sides) this.neighbors.push(this._neighborCab(sx));
+    for (const f of this.farCabs || []) f.visible = sides.length === 0;
+  }
+
+  _neighborCab(sx) {
+    const { W, D, TOP } = CAB, g = new THREE.Group(); g.position.x = sx * (W + 0.12);
+    const hue = sx < 0 ? 0x5ad1ff : 0xffd23f;
+    const shell = new THREE.MeshPhysicalMaterial({ color: 0xf3eef7, roughness: 0.35, clearcoat: 0.6 });
+    const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.62, D + 0.12, 4, 0.025), shell); base.position.y = -0.36; g.add(base);
+    const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.2, D + 0.12, 4, 0.02), new THREE.MeshPhysicalMaterial({ color: sx < 0 ? 0x7ec8ff : 0xffd86b, roughness: 0.3, clearcoat: 0.8 }));
+    canopy.position.y = TOP + 0.2; g.add(canopy);
+    const fur = new THREE.Mesh(new THREE.BoxGeometry(W, 0.04, D), new THREE.MeshPhysicalMaterial({ color: 0xf1eef8, roughness: 1, sheen: 1, sheenColor: 0xffffff, bumpMap: this.fabric, bumpScale: 2 }));
+    fur.position.y = -0.02; g.add(fur);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshStandardMaterial({ color: 0xf4f1fa, roughness: 0.4 }));
+    back.position.set(0, (TOP + 0.1) / 2 - 0.02, -D / 2); g.add(back);
+    const glassM = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.03, transparent: true, opacity: 0.09, envMapIntensity: 0.3, side: THREE.DoubleSide, depthWrite: false });
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), glassM); front.position.set(0, (TOP + 0.1) / 2 - 0.02, D / 2); g.add(front);
+    for (const ex of [-1, 1]) { const side = new THREE.Mesh(new THREE.PlaneGeometry(D, TOP + 0.1), glassM); side.rotation.y = Math.PI / 2; side.position.set(ex * W / 2, (TOP + 0.1) / 2 - 0.02, 0); g.add(side); }
+    for (const [x, z] of [[-W / 2 - 0.045, D / 2 + 0.045], [W / 2 + 0.045, D / 2 + 0.045]]) {
+      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, TOP + 0.08, 10), this._neon(hue, 3)); tube.position.set(x, TOP / 2 + 0.02, z); g.add(tube);
+      const halo = this._halo(new THREE.CylinderGeometry(0.03, 0.03, TOP + 0.1, 12, 1, true), hue, 0.1); halo.position.copy(tube.position); g.add(halo);
+    }
+    const led = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, 0.01, 0.05), this._neon(0xffffff, 1.2)); led.position.set(0, TOP + 0.09, 0.05); g.add(led);
+    const pl = new THREE.PointLight(0xfff4ee, 0.6, 1.4, 2); pl.position.set(0, TOP, 0); g.add(pl);
+    // its own stock: a pile of plush (static) and a parked claw
+    const types = ['bear', 'bunny', 'duck', 'blob', 'longcat', 'star'], keys = Object.keys(PRIZES);
+    let seed = sx > 0 ? 7 : 3; const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 16; i++) {
+      const t = types[i % types.length], spec = PRIZES[t];
+      const m = this._plushGroup(t, 1, spec.palettes[Math.floor(R() * spec.palettes.length)], false);
+      m.position.set((R() - 0.5) * (W - 0.16), 0.0 + Math.floor(i / 6) * 0.07, (R() - 0.5) * (D - 0.16));
+      m.rotation.set(R() < 0.4 ? Math.PI / 2 : 0, R() * 6.28, R() < 0.3 ? 0.5 : 0); g.add(m);
+    }
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 24), this.chrome); head.position.set(-0.27, TOP - 0.06, 0.2); g.add(head);
+    for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + i * 2.094; const pr = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.2, 6), this.chrome); pr.position.set(-0.27 + Math.cos(a) * 0.05, TOP - 0.17, 0.2 + Math.sin(a) * 0.05); pr.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); g.add(pr); }
+    this.scene.add(g);
+    return g;
   }
 
   clearPlush() { for (const { grp } of this.plushMeshes.values()) this.scene.remove(grp); this.plushMeshes.clear(); }
