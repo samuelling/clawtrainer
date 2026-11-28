@@ -92,6 +92,8 @@ function suitMaterial() { // flat cel shading from the suit's painted vertex col
   return m;
 }
 
+// the cabinets beside this one: copies of it, except next to the big formats, where they are standard cranes
+const NB = () => ['jumbo', 'giant', 'human'].includes(CAB.format) ? { W: 0.8, D: 0.66, TOP: 0.86, small: true } : { W: CAB.W, D: CAB.D, TOP: CAB.TOP };
 // a mini bank's lower row: its canopy tucks under the upper row's base (which runs from -0.15 to -0.05)
 const LOWER_Y = () => -0.15 - 0.08 - CAB.TOP;
 
@@ -219,7 +221,7 @@ export class Renderer {
     const side = { '-1': this.nbMode === 'left' || this.nbMode === 'both', '1': this.nbMode === 'right' || this.nbMode === 'both' };
     for (const v of this.farCabs) {
       const sx = v.userData.sx;
-      if (side[sx]) { v.position.set(sx * (CAB.W / 2 + 0.06 + CAB.W + 0.12 + 0.06 + 0.56), CAB.floor, CAB.D / 2 + 0.06 - 0.43); v.rotation.y = -sx * 0.12; }
+      if (side[sx]) { const nw = NB().W; v.position.set(sx * (CAB.W / 2 + 0.06 + nw + 0.12 + 0.06 + 0.56), CAB.floor, CAB.D / 2 + 0.06 - 0.43); v.rotation.y = -sx * 0.12; }
       else { v.position.set(sx * (CAB.W / 2 + 1.35 * VK + 0.9), CAB.floor, -CAB.D / 2 - 0.25); v.rotation.y = -sx * 0.35; }
     }
   }
@@ -735,9 +737,11 @@ export class Renderer {
     this.neighbors = [];
     this.nbMode = mode;
     const sides = mode === 'both' ? [-1, 1] : mode === 'left' ? [-1] : mode === 'right' ? [1] : [];
+    const N = NB(); // next to a giant, the neighbours are ordinary cranes: the contrast is the point
     for (const sx of sides) {
-      const hue = sx < 0 ? 0x5ad1ff : 0xffd23f, x = sx * (CAB.W + 0.12);
-      const g = this._dummyCab({ x, y: 0, hue, types: this.stock?.types, size: this.stock?.size, seed: sx > 0 ? 7 : 3 });
+      const hue = sx < 0 ? 0x5ad1ff : 0xffd23f, x = sx * (CAB.W / 2 + 0.06 + N.W / 2 + 0.06);
+      const g = N.small ? this._dummyCab({ x, y: 0, z: CAB.D / 2 - N.D / 2, hue, dims: N, seed: sx > 0 ? 7 : 3 })
+        : this._dummyCab({ x, y: 0, hue, types: this.stock?.types, size: this.stock?.size, seed: sx > 0 ? 7 : 3 });
       if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: LOWER_Y(), hue, types: this.stock?.types, size: this.stock?.size, lower: true, seed: sx > 0 ? 5 : 9 }));
       this.scene.add(g); this.neighbors.push(g);
     }
@@ -746,8 +750,8 @@ export class Renderer {
   }
 
   // a static look-alike cabinet of the current format, stocked with the same kind of prizes
-  _dummyCab({ x, y, hue, types, size, lower = false, seed = 3 }) {
-    const { W, D, TOP } = CAB, g = new THREE.Group(); g.position.set(x, y, 0);
+  _dummyCab({ x, y, z = 0, hue, types, size, lower = false, seed = 3, dims = null }) {
+    const { W, D, TOP } = dims || CAB, g = new THREE.Group(); g.position.set(x, y, z);
     const H = TOP; // a lower-row mini is the same squat window as the one above it
     const shell = new THREE.MeshPhysicalMaterial({ color: 0xf3eef7, roughness: 0.35, clearcoat: 0.6 });
     // base down to the floor (an upper mini sits on the row below instead)
@@ -796,7 +800,7 @@ export class Renderer {
         if (bb.min.y < gy) m.position.y += gy - bb.min.y;
       }
     }
-    const cs = this.cs || 1, hx = -W / 2 + 0.12 * Math.max(1, cs * 0.6), hz = D / 2 - 0.12 * Math.max(1, cs * 0.6);
+    const cs = dims ? 1 : this.cs || 1, hx = -W / 2 + 0.12 * Math.max(1, cs * 0.6), hz = D / 2 - 0.12 * Math.max(1, cs * 0.6);
     const head = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.06, 24), this.chrome); head.scale.setScalar(lower ? 0.55 : cs); head.position.set(hx, H - 0.06 * (lower ? 0.55 : cs), hz); g.add(head);
     for (let i = 0; i < 3; i++) { const k = lower ? 0.55 : cs, a = Math.PI / 2 + i * 2.094; const pr = new THREE.Mesh(new THREE.CylinderGeometry(0.005 * k, 0.005 * k, 0.2 * k, 6), this.chrome); pr.position.set(hx + Math.cos(a) * 0.05 * k, H - 0.17 * k, hz + Math.sin(a) * 0.05 * k); pr.rotation.set(Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4); g.add(pr); }
     return g;
