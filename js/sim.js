@@ -10,7 +10,7 @@ import { PRIZES, SIZES } from './specs.js';
 // (hashiwatashi) machines where a box rests on two parallel bars over a pit.
 export const FORMATS = {
   standard: { label: 'Standard crane', W: 0.80, D: 0.66, TOP: 0.86, hole: 0.26 },
-  mini: { label: 'Mini crane', W: 0.46, D: 0.40, TOP: 0.52, hole: 0.15 },
+  mini: { label: 'Mini crane (stacked)', W: 0.50, D: 0.44, TOP: 0.38, hole: 0.15, floor: -1.0 }, // squat window, upper row of a 2-high stack
   jumbo: { label: 'Jumbo crane', W: 1.30, D: 1.10, TOP: 1.45, hole: 0.48 },
   giant: { label: 'Giant walk-in crane', W: 2.10, D: 1.80, TOP: 2.30, hole: 0.80 },
   human: { label: 'Human claw rig', W: 2.80, D: 2.40, TOP: 3.00, hole: 0.90 },
@@ -24,7 +24,7 @@ const inHole = (x, z, R = 0) => HOLES.some(H => x + R > H.x0 - 0.01 && x - R < H
 export const HOME = { x: -0.27, z: 0.20 };
 export function applyFormat(name) {
   const f = FORMATS[name] || FORMATS.standard;
-  Object.assign(CAB, { W: f.W, D: f.D, TOP: f.TOP, format: FORMATS[name] ? name : 'standard', bridge: f.bridge || null });
+  Object.assign(CAB, { W: f.W, D: f.D, TOP: f.TOP, format: FORMATS[name] ? name : 'standard', bridge: f.bridge || null, floor: f.floor ?? -0.67 }); // floor: where the arcade floor is below the playfield
   if (f.bridge) { // the "chute" is the pit under the bars, in the middle of the playfield
     const b = f.bridge; Object.assign(CHUTE, { x0: -b.hx, x1: b.hx, z0: b.zc - b.hz, z1: b.zc + b.hz });
     // ...plus the ordinary corner chute at home, for the rare box that gets lifted clean off
@@ -203,7 +203,9 @@ export class Sim {
     this.prongs = [];
     const off = (N === 2 ? 0 : Math.PI / 2) + (m.prongYaw ?? 0);
     // prong profile in (rho = outward, y) about the pivot, closed pose
-    const prof = N === 2
+    const prof = m.clawStyle === 'wire' // mini cranes: three thin wire fingers, long for the head, tips hooked in
+      ? [[0, 0], [0.03 * L, -0.08 * L], [0.004 * L, -0.158 * L], [-0.024 * L, -0.148 * L]]
+      : N === 2
       ? [[0, 0], [0.036 * L, -0.07 * L], [0.006 * L, -0.142 * L], [-0.016 * L, -0.142 * L]]
       : [[0, 0], [0.032 * L, -0.074 * L], [-0.006 * L, -0.134 * L], [-0.02 * L, -0.124 * L]];
     const h0 = this.head.translation();
@@ -216,7 +218,7 @@ export class Sim {
         .setTranslation(h0.x + pivot.x, h0.y + pivot.y, h0.z + pivot.z)
         .setAngularDamping(m.prongDamp ?? 3).setLinearDamping(0.5).setCcdEnabled(m.prongCcd ?? true));
       const P = prof.map(([r, y]) => [r * rho.x, y, r * rho.z]);
-      const rad = (N === 2 ? 0.0055 : 0.0048) * (m.clawScale ?? 1);
+      const rad = (N === 2 ? 0.0055 : 0.0048) * (m.clawScale ?? 1) * (m.clawStyle === 'wire' ? 0.6 : 1);
       const cg = grp(G_CLAW, G_STATIC | G_PLUSH);
       const fin = (d) => w.createCollider(d.setDensity(m.prongDensity ?? 2600).setFriction(m.prongGrip ?? 1.2).setFrictionCombineRule(R.CoefficientCombineRule.Min).setCollisionGroups(cg), body);
       const cols = [];

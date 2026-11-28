@@ -71,9 +71,9 @@ export const PRESETS = [
   },
   {
     id: 'minibank', name: 'Mini Bank', tag: 'Mini crane · keychains & ducks',
-    blurb: 'A 4-player mini crane: a small cabinet, a 3-inch claw, and the classic mini stock of plush keychains, rubber ducks, bouncy balls and 2-inch capsules. Hook the keychain rings. Try it with neighbours and an upper level (placement: middle of a row).',
-    m: mk({ music: 'kawaii', format: 'mini', clawScale: 0.55, prongLen: 0.82, openAngle: 0.95, torque48: 0.0045, headMass: 0.05, gripMu: 1.8, pickupV: 36, carryV: 14, strongV: 48,
-      dropLimit: 0.5, gantrySpeed: 0.12, chuteLip: 0.025, timer: 25,
+    blurb: 'A 4-player mini crane: two short, wide windows stacked one above the other (you play the top one), a 3-inch claw of thin wire fingers, and the classic mini stock of plush keychains, rubber ducks, bouncy balls and 2-inch capsules. Hook the keychain rings. Add neighbours and the whole bank stacks.',
+    m: mk({ music: 'kawaii', format: 'mini', clawStyle: 'wire', clawScale: 0.55, prongLen: 0.9, openAngle: 0.95, torque48: 0.0045, headMass: 0.05, gripMu: 1.8, pickupV: 36, carryV: 14, strongV: 48,
+      dropLimit: 0.36, gantrySpeed: 0.12, chuteLip: 0.025, timer: 25,
       prize: { types: ['keychain', 'rubberduck', 'bouncy', 'minicap', 'charm'], size: 'M', count: 26, packing: 'loose' }, payout: { mode: 'deck', N: 8, playCost: 0.5, prizeCost: 0.6 } }),
   },
   {

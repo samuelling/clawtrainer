@@ -291,7 +291,7 @@ function buildTune() {
     $('o-fill').textContent = `${Math.round(f * 100)}% · ${n} prize${n === 1 ? '' : 's'}${f > 1.05 ? ' (piled)' : ''}`; };
   $('t-fill').addEventListener('input', fillOut); $('t-size').addEventListener('change', fillOut); $('tuneTypes').addEventListener('change', fillOut); fillOut();
   // picking a cabinet suggests a claw that fits it (you can still override)
-  const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.82, 0.0045, 0.5], jumbo: [2.4, 3.1, 6, 1.42], giant: [4, 5.2, 60, 2.2], human: [8.3, 3.9, 6, 2.75], ufo: [1, 1.22, 0.3, 0.84] };
+  const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.9, 0.0045, 0.36], jumbo: [2.4, 3.1, 6, 1.42], giant: [4, 5.2, 60, 2.2], human: [8.3, 3.9, 6, 2.75], ufo: [1, 1.22, 0.3, 0.84] };
   $('t-format').addEventListener('change', () => { const f = FIT[$('t-format').value]; if (!f) return;
     for (const [id, val] of [['clawScale', f[0]], ['prongLen', f[1]], ['torque48', f[2]], ['dropLimit', f[3]]]) { $('t-' + id).value = val; $('t-' + id).dispatchEvent(new Event('input')); } });
   const mn = () => { $('modeNote').textContent = MODES[$('t-mode').value].short; };

@@ -92,6 +92,9 @@ function suitMaterial() { // flat cel shading from the suit's painted vertex col
   return m;
 }
 
+// a mini bank's lower row: its canopy tucks under the upper row's base (which runs from -0.15 to -0.05)
+const LOWER_Y = () => -0.15 - 0.08 - CAB.TOP;
+
 // back-wall decor per machine theme: centrepieces for the round spot, small shapes for the rest, and neon colours
 const DECOR = {
   arcade:    { center: ['rings', 'star', 'bolt'], small: ['sparkle', 'star', 'circle', 'bolt'], cols: [0x6a7bff, 0xff3ea5, 0x2ff3dc, 0xffe600] },
@@ -124,7 +127,7 @@ export class Renderer {
     // XR rig: in a headset you stand on the arcade floor in front of a life-size cabinet
     this.rig = new THREE.Group(); scene.add(this.rig); this.rig.add(this.camera);
     r.xr.enabled = true; r.xr.setReferenceSpaceType('local-floor');
-    r.xr.addEventListener('sessionstart', () => { this._saved = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.rig.position.set(0, -0.67, CAB.D / 2 + 0.62); this.rig.rotation.set(0, 0, 0); this.board.visible = true; });
+    r.xr.addEventListener('sessionstart', () => { this._saved = { p: this.camera.position.clone(), q: this.camera.quaternion.clone() }; this.rig.position.set(0, CAB.floor, CAB.D / 2 + 0.62); this.rig.rotation.set(0, 0, 0); this.board.visible = true; });
     r.xr.addEventListener('sessionend', () => { this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); if (this._saved) { this.camera.position.copy(this._saved.p); this.camera.quaternion.copy(this._saved.q); } this.board.visible = false; this.controls.update(); });
     // stereo without a headset: side-by-side (phone viewer), cross-eyed, or red-cyan anaglyph
     this.stereoMode = 'off'; this.stereoCam = new THREE.StereoCamera(); this.stereoCam.eyeSep = 0.064;
@@ -178,13 +181,41 @@ export class Renderer {
     s.add(new THREE.HemisphereLight(0xd9c9ff, 0x221133, 0.35));
     const key = new THREE.DirectionalLight(0xffe2f4, 0.35); key.position.set(0.8, 1.6, 1.8); s.add(key);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.MeshStandardMaterial({ color: 0x150c20, roughness: 0.6, metalness: 0.2 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.67; floor.receiveShadow = true; s.add(floor);
-    this.farCabs = [];
-    for (const sx of [-1, 1]) {
-      const nb = new THREE.Mesh(new RoundedBoxGeometry(0.92, 1.85, 0.78, 3, 0.02), new THREE.MeshStandardMaterial({ color: 0x2a1838, roughness: 0.5 }));
-      nb.userData.sx = sx; s.add(nb); this.farCabs.push(nb);
-      const ns = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1.3, 0.012), this._neon(sx < 0 ? 0x5ad1ff : 0xffd23f, 2.6)); ns.userData.sx = sx; ns.userData.sign = 1; s.add(ns); this.farCabs.push(ns);
-    }
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.67; floor.receiveShadow = true; s.add(floor); this.floorM = floor;
+    // soda vending machines either side: everyone knows how big one is (about 183 cm tall, 99 cm wide, 86 cm deep)
+    this.farCabs = [-1, 1].map(sx => { const v = this._vending(sx < 0 ? 'fizz' : 'aqua'); v.userData.sx = sx; s.add(v); return v; });
+  }
+
+  _vending(brand) {
+    const g = new THREE.Group(), Wv = 0.99, Hv = 1.83, Dv = 0.86;
+    const col = brand === 'fizz' ? ['#c8102e', '#ffffff', '#ffd23f'] : ['#0a5bd6', '#bfefff', '#ffffff'];
+    const body = new THREE.Mesh(new RoundedBoxGeometry(Wv, Hv, Dv, 3, 0.03), new THREE.MeshPhysicalMaterial({ color: col[0], roughness: 0.35, clearcoat: 0.6 }));
+    body.position.y = Hv / 2; g.add(body);
+    const art = canvasTex(400, 740, (c, w, h) => { // invented brands, drawn here
+      c.fillStyle = '#111'; c.fillRect(0, 0, w, h);
+      const pw = w * 0.7; // lit display panel on the left
+      const gr = c.createLinearGradient(0, 0, pw, 0); gr.addColorStop(0, col[0]); gr.addColorStop(0.5, '#ffffff'); gr.addColorStop(1, col[0]);
+      c.fillStyle = gr; c.fillRect(8, 8, pw - 8, h * 0.78);
+      c.save(); c.translate(pw / 2 + 4, h * 0.4); c.rotate(-0.12); // a giant can
+      c.fillStyle = col[0]; c.fillRect(-70, -170, 140, 340); c.fillStyle = '#d8dce4'; c.fillRect(-64, -190, 128, 22); c.fillRect(-60, 168, 120, 16);
+      c.fillStyle = col[1]; c.fillRect(-70, -20, 140, 40);
+      c.font = '700 54px Bungee, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = col[1];
+      c.save(); c.rotate(-Math.PI / 2); c.fillText(brand === 'fizz' ? 'FIZZ' : 'AQUA', 90, 0); c.restore(); c.restore();
+      c.font = '700 44px Bungee, Impact, sans-serif'; c.textAlign = 'center'; c.fillStyle = col[2]; c.strokeStyle = '#111'; c.lineWidth = 6;
+      const word = brand === 'fizz' ? 'ICE COLD' : 'STAY WET'; c.strokeText(word, pw / 2 + 4, h * 0.73); c.fillText(word, pw / 2 + 4, h * 0.73);
+      // selection buttons, money slots and the delivery door on the right
+      for (let i = 0; i < 8; i++) { const y = 40 + i * 58; c.fillStyle = '#e9edf3'; c.fillRect(pw + 18, y, w - pw - 36, 44); c.fillStyle = i % 2 ? col[0] : '#3a3a3a'; c.fillRect(pw + 24, y + 6, 22, 32); c.fillStyle = '#111'; c.font = '700 16px sans-serif'; c.textAlign = 'left'; c.fillText('$2', pw + 54, y + 28); }
+      c.fillStyle = '#1aff8c'; c.fillRect(pw + 18, 520, w - pw - 36, 28); c.fillStyle = '#222'; c.fillRect(pw + 30, 566, w - pw - 60, 14); c.fillRect(pw + 30, 596, w - pw - 60, 30);
+      c.fillStyle = '#050505'; c.fillRect(30, h * 0.84, pw - 50, h * 0.12); c.fillStyle = '#666'; c.font = '700 22px sans-serif'; c.textAlign = 'center'; c.fillText('PUSH', pw / 2, h * 0.91);
+    });
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(Wv - 0.04, Hv - 0.06), new THREE.MeshStandardMaterial({ map: art, emissive: 0xffffff, emissiveMap: art, emissiveIntensity: 0.55, roughness: 0.3 }));
+    face.position.set(0, Hv / 2, Dv / 2 + 0.002); g.add(face);
+    return g;
+  }
+
+  _placeVending() { // beyond any neighbours, on the floor, a little back from the cabinets' fronts
+    const side = { '-1': this.nbMode === 'left' || this.nbMode === 'both', '1': this.nbMode === 'right' || this.nbMode === 'both' };
+    for (const v of this.farCabs) { const sx = v.userData.sx; v.position.set(sx * (CAB.W / 2 + 0.06 + (side[sx] ? CAB.W + 0.12 : 0) + 0.25 + 0.5), CAB.floor, CAB.D / 2 + 0.06 - 0.43); v.rotation.y = -sx * 0.12; }
   }
 
   // Rebuild everything that depends on the cabinet format (size, holes, bridge, lights, views)
@@ -194,12 +225,10 @@ export class Renderer {
     scaleViews();
     this._cabinet();
     this._lcd();
-    for (const f of this.farCabs) {
-      const sx = f.userData.sx, x = sx * (CAB.W / 2 + 1.5);
-      if (f.userData.sign) f.position.set(x - sx * 0.47, 0.35, -0.35 + 0.45); else f.position.set(x, 0.25, -0.35);
-    }
-    this.scene.fog.near = 2.6 * VK; this.scene.fog.far = 6 * VK; // the arcade's haze, scaled so a giant cabinet isn't lost in it
-    this.camera.far = 20 * VK; this.camera.updateProjectionMatrix();
+    this.floorM.position.y = CAB.floor;
+    this._placeVending();
+    this.scene.fog.near = 2.6 * Math.max(1, VK); this.scene.fog.far = 6 * Math.max(1, VK); // the arcade's haze, scaled so a giant cabinet isn't lost in it
+    this.camera.far = 20 * Math.max(1, VK); this.camera.updateProjectionMatrix();
     const oc = this.controls;
     oc.minDistance = 0.55 * VK; oc.maxDistance = 2.4 * VK; oc.target.copy(TARGET);
     this.camera.position.set(...VIEWS.front.pos); oc.update();
@@ -223,19 +252,19 @@ export class Renderer {
     can.add(body, top, bot); can.traverse(o => { o.castShadow = true; });
     can.position.set(0.21, -0.075 + 0.061, D / 2 + 0.11); can.rotation.set(0.18, 0.6, 0); g.add(can);
     // 2. a height ruler on the front corner post, floor to the top of the glass, ticks every 10 cm
-    const H = TOP + 0.67, tex = canvasTex(64, Math.round(256 * H), (c, w, h) => {
+    const H = TOP - CAB.floor, tex = canvasTex(64, Math.round(256 * H), (c, w, h) => {
       c.fillStyle = 'rgba(255,240,170,.92)'; c.fillRect(0, 0, w, h); c.fillStyle = '#1a0630'; c.font = '700 15px sans-serif';
       for (let cm = 0; cm <= H * 100 + 0.1; cm += 1) { const y = h - (cm / (H * 100)) * h, big = cm % 10 === 0, lab = cm % 50 === 0;
         if (cm % 5 && cm < H * 100) continue; c.fillRect(0, y - (lab ? 1.5 : 1), lab ? w * 0.7 : big ? w * 0.45 : w * 0.25, lab ? 3 : 2);
         if (lab && cm > 0 && cm < H * 100 - 4) c.fillText(cm % 100 ? (cm / 100).toFixed(1) : cm / 100 + ' m', 4, y + 16); }
     });
     const ruler = new THREE.Mesh(new THREE.PlaneGeometry(0.045, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
-    ruler.position.set(side * (W / 2 + 0.032), -0.67 + H / 2, D / 2 + 0.064); g.add(ruler);
+    ruler.position.set(side * (W / 2 + 0.032), CAB.floor + H / 2, D / 2 + 0.064); g.add(ruler);
     // 3. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
     loadAstronaut().then(sc => {
       if (this.sizeG !== g) return;
       const man = sc.clone(true), mat = suitMaterial(); man.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; } });
-      man.position.set(crowded ? side * (W / 2 - 0.25) : side * (W / 2 + 0.45), -0.67, crowded ? D / 2 + 0.75 : D / 2 - 0.15);
+      man.position.set(crowded ? side * (W / 2 - 0.25) : side * (W / 2 + 0.45), CAB.floor, crowded ? D / 2 + 0.75 : D / 2 - 0.15);
       man.rotation.y = side * -0.35; g.add(man);
     }, () => {});
   }
@@ -417,7 +446,7 @@ export class Renderer {
     // cabinet shell
     const shell = new THREE.MeshPhysicalMaterial({ color: 0xf3eef7, roughness: 0.35, clearcoat: 0.6, clearcoatRoughness: 0.2 });
     const pinkShell = new THREE.MeshPhysicalMaterial({ color: 0xff7cc4, roughness: 0.3, clearcoat: 0.8 });
-    const bh = CAB.format === 'mini' ? 0.1 : 0.62;
+    const bh = CAB.format === 'mini' ? 0.1 : -0.05 - CAB.floor;
     const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, bh, D + 0.12, 4, 0.025), shell);
     base.position.set(0, -0.05 - bh / 2, 0); base.castShadow = base.receiveShadow = true; g.add(base);
     const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.2, D + 0.12, 4, 0.02), pinkShell);
@@ -454,7 +483,7 @@ export class Renderer {
     for (const sx of [-1, 1]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.02, D), metal); rail.position.set(sx * (W / 2 - 0.02), TOP + 0.06, 0); g.add(rail); }
     this.bridge = new THREE.Mesh(new THREE.BoxGeometry(W - 0.03, 0.018, 0.03), metal); this.bridge.position.y = TOP + 0.06; g.add(this.bridge);
     // a mini crane bank is stacked two high: a second row of minis under this one
-    if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: -0.6, hue: TEAL, types: this.stock?.types, size: this.stock?.size, lower: true, seed: 11 }));
+    if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: LOWER_Y(), hue: TEAL, types: this.stock?.types, size: this.stock?.size, lower: true, seed: 11 }));
   }
 
   // game-centre sign on the canopy: the machine's name, garish
@@ -700,20 +729,24 @@ export class Renderer {
     for (const sx of sides) {
       const hue = sx < 0 ? 0x5ad1ff : 0xffd23f, x = sx * (CAB.W + 0.12);
       const g = this._dummyCab({ x, y: 0, hue, types: this.stock?.types, size: this.stock?.size, seed: sx > 0 ? 7 : 3 });
-      if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: -0.6, hue, types: this.stock?.types, size: this.stock?.size, lower: true, seed: sx > 0 ? 5 : 9 }));
+      if (CAB.format === 'mini') g.add(this._dummyCab({ x: 0, y: LOWER_Y(), hue, types: this.stock?.types, size: this.stock?.size, lower: true, seed: sx > 0 ? 5 : 9 }));
       this.scene.add(g); this.neighbors.push(g);
     }
-    for (const f of this.farCabs || []) f.visible = sides.length === 0;
+    this._placeVending();
     this._sizeRefs();
   }
 
   // a static look-alike cabinet of the current format, stocked with the same kind of prizes
   _dummyCab({ x, y, hue, types, size, lower = false, seed = 3 }) {
     const { W, D, TOP } = CAB, g = new THREE.Group(); g.position.set(x, y, 0);
-    const H = lower ? 0.36 : TOP; // a lower-row mini is shorter
+    const H = TOP; // a lower-row mini is the same squat window as the one above it
     const shell = new THREE.MeshPhysicalMaterial({ color: 0xf3eef7, roughness: 0.35, clearcoat: 0.6 });
-    if (!lower) { const bh = CAB.format === 'mini' ? 0.1 : 0.62; const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, bh, D + 0.12, 4, 0.025), shell); base.position.y = -0.05 - bh / 2; g.add(base); }
-    else { const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.07, D + 0.12, 4, 0.02), shell); base.position.y = -0.04; g.add(base); }
+    // base down to the floor (an upper mini sits on the row below instead)
+    const bh = lower ? y - CAB.floor : CAB.format === 'mini' ? 0.1 : -0.05 - CAB.floor;
+    const base = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, bh, D + 0.12, 4, 0.025), shell); base.position.y = lower ? -bh / 2 : -0.05 - bh / 2; g.add(base);
+    const pnl = new THREE.Mesh(new RoundedBoxGeometry(Math.min(0.46, W), 0.045, 0.14, 3, 0.012), new THREE.MeshPhysicalMaterial({ color: 0x23182e, roughness: 0.3, clearcoat: 1 }));
+    pnl.position.set(0, -0.06, D / 2 + 0.1); pnl.rotation.x = 0.18; g.add(pnl);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.018, 16, 10), new THREE.MeshPhysicalMaterial({ color: 0xff3ea5, clearcoat: 1 })); knob.position.set(-0.08, -0.02, D / 2 + 0.1); g.add(knob);
     const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, lower ? 0.08 : 0.2, D + 0.12, 4, 0.02), new THREE.MeshPhysicalMaterial({ color: hue === TEAL ? 0x8ff5e8 : hue === 0x5ad1ff ? 0x7ec8ff : 0xffd86b, roughness: 0.3, clearcoat: 0.8 }));
     canopy.position.y = H + (lower ? 0.04 : 0.2); g.add(canopy);
     const fur = new THREE.Mesh(new THREE.BoxGeometry(W, 0.04, D), new THREE.MeshPhysicalMaterial({ color: 0xf1eef8, roughness: 1, sheen: 1, sheenColor: 0xffffff, bumpMap: this.fabric, bumpScale: 2 }));
