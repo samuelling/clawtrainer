@@ -213,9 +213,15 @@ export class Renderer {
     return g;
   }
 
-  _placeVending() { // beyond any neighbours, on the floor, a little back from the cabinets' fronts
+  _placeVending() {
+    // with a neighbour on that side: just past it, in the row. Alone: well clear and set back, so you can walk
+    // round to the side view with nothing between you and the glass.
     const side = { '-1': this.nbMode === 'left' || this.nbMode === 'both', '1': this.nbMode === 'right' || this.nbMode === 'both' };
-    for (const v of this.farCabs) { const sx = v.userData.sx; v.position.set(sx * (CAB.W / 2 + 0.06 + (side[sx] ? CAB.W + 0.12 : 0) + 0.25 + 0.5), CAB.floor, CAB.D / 2 + 0.06 - 0.43); v.rotation.y = -sx * 0.12; }
+    for (const v of this.farCabs) {
+      const sx = v.userData.sx;
+      if (side[sx]) { v.position.set(sx * (CAB.W / 2 + 0.06 + CAB.W + 0.12 + 0.06 + 0.56), CAB.floor, CAB.D / 2 + 0.06 - 0.43); v.rotation.y = -sx * 0.12; }
+      else { v.position.set(sx * (CAB.W / 2 + 1.35 * VK + 0.9), CAB.floor, -CAB.D / 2 - 0.25); v.rotation.y = -sx * 0.35; }
+    }
   }
 
   // Rebuild everything that depends on the cabinet format (size, holes, bridge, lights, views)
@@ -264,8 +270,11 @@ export class Renderer {
     loadAstronaut().then(sc => {
       if (this.sizeG !== g) return;
       const man = sc.clone(true), mat = suitMaterial(); man.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; } });
-      man.position.set(crowded ? side * (W / 2 - 0.25) : side * (W / 2 + 0.45), CAB.floor, crowded ? D / 2 + 0.75 : D / 2 - 0.15);
-      man.rotation.y = side * -0.35; g.add(man);
+      // standing at the soda machine, a customer's step in front of it, on the cabinet's side of it: the two read as a
+      // pair, and both stay out of the front and side views (you see them when you step back or orbit)
+      const v = this.farCabs.find(f => f.userData.sx === side), vp = v.position;
+      man.position.set(vp.x - side * 0.7, CAB.floor, vp.z + 0.75);
+      man.rotation.y = side * 0.55; g.add(man);
     }, () => {});
   }
 
