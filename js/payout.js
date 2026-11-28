@@ -90,6 +90,13 @@ export const PRESETS = [
       prize: { types: ['bear', 'bunny', 'puffer', 'vinylball'], size: 'XL', count: 9, packing: 'loose' }, payout: { mode: 'everyN', N: 12, playCost: 5, prizeCost: 15 } }),
   },
   {
+    id: 'giant', name: 'Giant Walk-in', tag: 'Room-sized cabinet · beach balls & giant plush',
+    blurb: 'A cabinet you could stand in, with a claw the size of a torso, stocked with inflatable beach balls bigger than a child, giant plush and giant puffer balls. Beach balls are nearly all air: they bounce off the prongs and drift, so the claw has to cage one rather than pinch it.',
+    m: mk({ music: 'carnival', format: 'giant', clawScale: 4, prongLen: 5.2, openAngle: 1.05, torque48: 60, headMass: 7, closeTime: 1.6, holdTime: 1.0, gripMu: 2.6, pickupV: 42, carryV: 22, strongV: 48,
+      dropLimit: 2.2, gantrySpeed: 0.42, gantryAccel: 1.4, chuteLip: 0.08, timer: 40,
+      prize: { types: ['beachball', 'bear', 'puffer', 'beachball', 'bunny'], size: 'J', count: 7, packing: 'loose' }, payout: { mode: 'everyN', N: 15, playCost: 10, prizeCost: 40 } }),
+  },
+  {
     id: 'ufo', name: 'UFO Bridge', tag: 'Japanese hashiwatashi · box on bars',
     blurb: 'A figure box resting on two parallel bars over a pit. The weak 2-arm claw can\'t lift it, it can only nudge, tilt and twist it. Turn it or stand it on end so it slips between the bars.',
     m: mk({ music: 'gacha', format: 'ufo', prongs: 2, tips: 'pad', prongYaw: Math.PI / 2, prongLen: 1.22, openAngle: 0.9, torque48: 0.3, gripMu: 1.8, pickupV: 30, carryV: 22, strongV: 30,

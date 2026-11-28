@@ -163,6 +163,12 @@ Object.assign(PRIZES, {
     palettes: [['#ff6bcb', '#ffd1f0'], ['#4dd4ff', '#d8f6ff'], ['#9dff6b', '#eaffd8'], ['#ffb84d', '#fff0d8']],
     parts: [{ k: 'sph', c: [0, 0.07, 0], r: 0.07, m: 'vinyl' }, { k: 'spikes', c: [0, 0.07, 0], r: 0.07, len: 0.022, n: 90, m: 'vinyl', vis: 1 }],
   },
+  beachball: {
+    cat: 'Balls & capsules', label: 'Inflatable beach ball', note: 'Mostly air in a thin vinyl skin: at jumbo size it is bigger than a child and weighs a few hundred grams. Air drag slows it, it bounces off the prongs, and the claw has to cage it rather than pinch it.',
+    fabric: 'plastic', friction: 0.45, density: 3, restitution: 0.72, drag: 1.4, spinDrag: 0.6, print: 'stripes',
+    palettes: [['#ff4d6d', '#ffffff'], ['#4dabf7', '#ffd43b'], ['#ff922b', '#ffffff'], ['#b197fc', '#69db7c']],
+    parts: [{ k: 'sph', c: [0, 0.14, 0], r: 0.14, m: 'ballprint' }],
+  },
   vinylball: {
     cat: 'Balls & capsules', label: 'Vinyl playground ball', note: '22 cm and air-filled: huge but light. On jumbo cranes it rolls away from a lopsided grab.',
     fabric: 'plastic', friction: 0.6, density: 12, restitution: 0.55, print: 'stripes',

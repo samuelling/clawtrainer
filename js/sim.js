@@ -12,6 +12,7 @@ export const FORMATS = {
   standard: { label: 'Standard crane', W: 0.80, D: 0.66, TOP: 0.86, hole: 0.26 },
   mini: { label: 'Mini crane', W: 0.46, D: 0.40, TOP: 0.52, hole: 0.15 },
   jumbo: { label: 'Jumbo crane', W: 1.30, D: 1.10, TOP: 1.45, hole: 0.48 },
+  giant: { label: 'Giant walk-in crane', W: 2.10, D: 1.80, TOP: 2.30, hole: 0.80 },
   ufo: { label: 'UFO catcher bridge', W: 0.80, D: 0.70, TOP: 0.90, bridge: { zc: -0.1, gap: 0.178, barR: 0.012, hx: 0.26, hz: 0.22 } },
 };
 export const CAB = { W: 0.80, D: 0.66, TOP: 0.86, FLOOR: 0, format: 'standard', bridge: null };
@@ -275,7 +276,7 @@ export class Sim {
     const R = this.R, spec = PRIZES[type], m = this.m;
     const body = this.world.createRigidBody(R.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y, pos.z).setRotation(rot)
-      .setLinearDamping(0.3).setAngularDamping(2.0).setCcdEnabled(s < 0.9));
+      .setLinearDamping(spec.drag ?? 0.3).setAngularDamping(spec.spinDrag ?? 2.0).setCcdEnabled(s < 0.9)); // inflatables: air drag matters
     let fr = spec.friction * (spec.fabric === 'plush' ? m.fabricGrip : 1);
     const g = grp(G_PLUSH, G_STATIC | G_BED | G_PLUSH | G_CLAW | G_QUERY);
     for (const p of spec.parts) {
