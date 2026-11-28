@@ -259,7 +259,12 @@ export class Renderer {
     const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.029, 0.006, 32), al); bot.position.y = -0.058;
     can.add(body, top, bot); can.traverse(o => { o.castShadow = true; });
     can.position.set(0.21, -0.075 + 0.061, D / 2 + 0.11); can.rotation.set(0.18, 0.6, 0); g.add(can);
-    // 2. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
+    // 2. arcade stools, one in front of each cabinet, pushed a little to one side the way players leave them:
+    //    a 65 cm seat (counter height), 36 cm across, on a chrome column with a foot ring
+    const fronts = [0, ...(this.nbMode === 'both' ? [-1, 1] : this.nbMode === 'left' ? [-1] : this.nbMode === 'right' ? [1] : [])
+      .map(sx => sx * (W / 2 + 0.06 + NB().W / 2 + 0.06))];
+    fronts.forEach((x, i) => { const st = this._stool(i ? 0x2a6fdb : 0xd9203a); st.position.set(x + 0.16 * (i % 2 ? -1 : 1), CAB.floor, D / 2 + 0.44); st.rotation.y = 0.4 * i; g.add(st); });
+    // 3. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
     loadAstronaut().then(sc => {
       if (this.sizeG !== g) return;
       const man = sc.clone(true), mat = suitMaterial(); man.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; } });
@@ -269,6 +274,23 @@ export class Renderer {
       man.position.set(vp.x - side * 0.7, CAB.floor, vp.z + 0.75);
       man.rotation.y = side * 0.55; g.add(man);
     }, () => {});
+  }
+
+  _stool(color) { // a chrome-pedestal arcade stool, its seat 65 cm off the floor
+    const g = new THREE.Group(), chrome = new THREE.MeshStandardMaterial({ color: 0xe4e8ee, metalness: 1, roughness: 0.18 });
+    const vinyl = new THREE.MeshPhysicalMaterial({ color, roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.3 });
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.025, 40), chrome); base.position.y = 0.0125;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.03, 0.56, 20), chrome); col.position.y = 0.3;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.011, 10, 48), chrome); ring.rotation.x = Math.PI / 2; ring.position.y = 0.3;
+    g.add(base, col, ring);
+    for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2, sp = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 8), chrome);
+      sp.rotation.z = Math.PI / 2; sp.rotation.y = a; sp.position.set(Math.cos(a) * 0.095, 0.3, -Math.sin(a) * 0.095); g.add(sp); }
+    const pan = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.11, 0.03, 40), chrome); pan.position.y = 0.595;
+    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.175, 0.04, 48), vinyl); seat.position.y = 0.618;
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.18, 48, 12, 0, Math.PI * 2, 0, Math.PI / 2), vinyl); top.scale.y = 0.07; top.position.y = 0.638;
+    const pipe = new THREE.Mesh(new THREE.TorusGeometry(0.178, 0.006, 8, 64), chrome); pipe.rotation.x = Math.PI / 2; pipe.position.y = 0.595;
+    g.add(pan, seat, top, pipe); g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return g;
   }
 
   // ---- back-wall decor ----
