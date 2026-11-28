@@ -1,3 +1,4 @@
+import { RNG } from './rng.js';
 // Payout engines + machine presets. The engine decides, at coin-in, whether this play gets a
 // strong grip (or, for adaptive boards, what voltage multiplier). Physics then does the rest.
 
@@ -124,7 +125,7 @@ export class Engine {
     Object.assign(this, { plays: 0, spent: 0, wins: 0, strongGiven: 0, since: 0, armed: false, bank: 0, vMul: 1, ewma: null, slot: null, hist: [], pending: null });
     this._newDeck();
   }
-  _newDeck() { this.slot = 1 + Math.floor(Math.random() * Math.max(1, this.pay.N)); }
+  _newDeck() { this.slot = 1 + Math.floor(RNG.pay() * Math.max(1, this.pay.N)); }
   target() { const P = this.pay; return (P.playCost * P.payoutPct / 100) / P.prizeCost; }
 
   // probability that the NEXT play is strong, given everything the board knows
@@ -151,9 +152,9 @@ export class Engine {
       case 'fair': strong = true; break;
       case 'everyN': strong = this.since + 1 >= P.N; break;
       case 'deck': strong = this.since + 1 === this.slot; break;
-      case 'random': strong = Math.random() < 1 / P.N; break;
+      case 'random': strong = RNG.pay() < 1 / P.N; break;
       case 'profit': this.bank += P.playCost * P.payoutPct / 100; strong = this.bank >= P.prizeCost; break;
-      case 'pity': strong = this.since + 1 >= P.guarantee || Math.random() < 1 / P.N; break;
+      case 'pity': strong = this.since + 1 >= P.guarantee || RNG.pay() < 1 / P.N; break;
       case 'auto': strong = false; break;
     }
     if (P.mode === 'fair') strong = false; // fair = no strong/weak distinction; uses the base voltages

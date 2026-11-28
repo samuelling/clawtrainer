@@ -1,0 +1,79 @@
+name: Deploy ranked board
+
+# Puts leaderboard/ on Cloudflare as https://megaclaw-board.samuelling.workers.dev (MEGAclaw's worldwide board).
+# Runs when the board or the machine list changes, or by hand. It needs a repository secret
+# (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_API_TOKEN   a Cloudflare API token made from the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID  optional: only if the token can see more than one account
+# Until the token exists, a run does nothing and says so. Nothing secret is printed: this repo's logs are public.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "leaderboard/**"
+      - "js/payout.js"
+      - "js/rng.js"
+      - ".github/workflows/deploy-board.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: board
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      BOARD: https://megaclaw-board.samuelling.workers.dev
+    steps:
+      - name: Is the token here?
+        id: ready
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::notice::Not deployed: add the CLOUDFLARE_API_TOKEN secret, then run this again."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.ready.outputs.go == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.ready.outputs.go == 'true'
+        with:
+          node-version: 22
+      - name: Test the rules
+        if: steps.ready.outputs.go == 'true'
+        working-directory: leaderboard
+        run: node test.mjs
+      - name: Find the account
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts?per_page=50" | jq -r '.result[0].id // empty')
+          fi
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo "::error::The token cannot see a Cloudflare account. Add the CLOUDFLARE_ACCOUNT_ID secret."; exit 1; }
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_ENV"
+      - name: Deploy
+        if: steps.ready.outputs.go == 'true'
+        working-directory: leaderboard
+        run: npx --yes wrangler@4 deploy
+      - name: Check the live board
+        if: steps.ready.outputs.go == 'true'
+        working-directory: leaderboard
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            if curl -fsS "$BOARD/status" | jq -e '.ok == true' > /dev/null 2>&1; then ok=1; break; fi
+            sleep 6
+          done
+          [ "${ok:-}" = 1 ] || { echo "::error::$BOARD/status did not answer ok."; exit 1; }
+          node test.mjs "$BOARD"
+          echo "Board live: $BOARD" >> "$GITHUB_STEP_SUMMARY"

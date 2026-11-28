@@ -59,6 +59,24 @@ dialog#intro::backdrop{background:rgba(8,3,14,.78)}
 #intro .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 #intro .fine{font-size:12px;color:var(--dim);margin-top:10px}
 @media(max-width:520px){#intro .two{grid-template-columns:1fr}}
+.rk{margin-top:6px;display:inline-block;font-family:Bungee,Impact,sans-serif;font-size:12px;letter-spacing:.04em;color:#1a0630;background:#ffe600;border-radius:999px;padding:4px 10px;box-shadow:0 0 0 2px #ff3ea5}
+.rk[hidden]{display:none}
+.card .best{font-size:11px;font-weight:700;color:#1a0630;background:var(--gold);border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:2px}
+ol.board{list-style:none;counter-reset:r;margin:0 0 12px;padding:0;display:grid;gap:4px}
+ol.board li{counter-increment:r;display:grid;grid-template-columns:2.2em 3.6em 1fr auto auto;gap:8px;align-items:baseline;background:var(--panel2);border-radius:10px;padding:6px 10px;font-variant-numeric:tabular-nums}
+ol.board li::before{content:"#" counter(r);color:var(--dim);font-size:13px}
+ol.board li:first-child::before{color:var(--gold)}
+ol.board b{font-family:Bungee,Impact,sans-serif;font-weight:400;letter-spacing:.08em;color:var(--teal)}
+ol.board .d{color:var(--dim);font-size:12px}
+dialog#rkDone{max-width:min(420px,92vw);background:#160a24;color:var(--ink);border:3px solid #ffe600;border-radius:18px;padding:0;box-shadow:0 0 0 4px #ff3ea5,0 20px 60px #000}
+dialog#rkDone::backdrop{background:rgba(5,2,10,.7)}
+dialog#rkDone .in{padding:18px 20px}
+dialog#rkDone h2{margin:0 0 6px;font-family:"Dela Gothic One",sans-serif;font-weight:400;color:#ffe600}
+dialog#rkDone .score{display:flex;align-items:baseline;gap:10px;margin:6px 0 12px}
+dialog#rkDone .score b{font-family:Bungee,Impact,sans-serif;font-weight:400;font-size:48px;color:#2ff3dc;line-height:1}
+dialog#rkDone .ini input{font-family:Bungee,Impact,sans-serif;font-size:28px;letter-spacing:.3em;text-transform:uppercase;width:5.2em;text-align:center}
+dialog#rkDone .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+dialog#rkDone label[hidden]{display:none}
 @media(max-width:640px){.introBtn{padding:5px 9px}.burst{display:none}.logo .word{font-size:clamp(24px,7.4vw,40px)}.bar .mach{font-size:11px}}
 @media(prefers-reduced-motion:reduce){.logo .word span,.burst{animation:none}}
 main{display:grid;grid-template-columns:minmax(0,1fr)}
@@ -192,11 +210,19 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
   </div>
   <p class="fine">Rules vary by place: some places only allow claw machines as games of skill, or limit prize values or payout settings. The settings described here are taken from operator manuals; sources are in How they work.</p>
 </div></dialog>
+<dialog id="rkDone" aria-labelledby="rkH"><div class="in">
+  <h2 id="rkH">Run over</h2>
+  <p class="score"><b id="rkScore">0</b><span id="rkLine"></span></p>
+  <label class="f ini">Your initials<input id="rkInit" maxlength="3" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="AAA"></label>
+  <p id="rkMsg" class="cap"></p>
+  <div class="row"><button class="btn" id="rkSend">Put it on the board</button><button class="chip" id="rkAgain">Run it again</button><button class="chip" id="rkClose">Done</button></div>
+</div></dialog>
 <section class="stage" id="stage">
   <canvas id="gl"></canvas>
   <div class="loading" id="loading"><div>Stocking the machine…<small>Loading physics and settling the prize pile</small></div></div>
   <div class="hud tl">
     <span class="chip"><span class="phase" id="phase">Insert coin</span><span class="timer" id="timer"></span></span>
+    <div class="rk" id="rkBadge" hidden></div>
     <div class="tally" id="tally">
       <div><b id="tFail">0</b><span id="tFailL">failed grabs in a row</span></div>
       <div><b id="tSince">0</b><span id="tSinceL">plays since the last payout grab</span></div>
@@ -246,6 +272,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 <aside class="side">
   <nav class="tabs" id="tabs">
     <button data-t="machines" class="on">Machines</button>
+    <button data-t="ranked">Ranked</button>
     <button data-t="tune">Tune</button>
     <button data-t="stats">Stats</button>
     <button data-t="lab">Odds lab</button>
@@ -276,6 +303,15 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
       <label class="f">Arcade ambience<input type="range" id="mix-amb" min="0" max="100" step="1"></label>
       <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:18px"><input type="checkbox" id="mix-voice" style="width:22px;height:22px"> Announcer voice</label>
     </div>
+  </div>
+
+  <div class="pane" id="p-ranked">
+    <h2>Ranked runs</h2>
+    <p>Ten plays on <b id="rkName">this machine</b> exactly as it ships: factory settings, stocked the way the operator left it. Everyone who plays this machine today gets the same pile and the same payout luck, so the order comes down to aim and timing. Your score is the prizes you win; ties go to the faster run. The pile and the luck change at midnight UTC.</p>
+    <p class="cap">Picking another machine, changing the fill, applying Tune settings, sending in strangers, or a remote hand touching the coil, the gantry or the cabinet ends the run without a score. Views, 3D glasses, sound, the payout HUD and the machine's hand are fine: they only show you things.</p>
+    <p><button class="btn" id="rkStart">Start a ranked run</button></p>
+    <p class="cap" id="rkBest"></p>
+    <div id="rkBoard"></div>
   </div>
 
   <div class="pane" id="p-tune">

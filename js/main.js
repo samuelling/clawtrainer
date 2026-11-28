@@ -5,6 +5,7 @@ import { Renderer, VIEWS } from './render.js';
 import { PRESETS, MODES, Engine, monteCarlo, mk } from './payout.js';
 import { PRIZES, PRIZE_KEYS, SIZES, CATEGORIES } from './specs.js';
 import { Sound, STYLES } from './audio.js';
+import { seedLuck, freeLuck } from './rng.js';
 
 {
 const $ = (id) => document.getElementById(id);
@@ -26,9 +27,10 @@ function audio() { snd.unlock(); }
 // fill level picked in the Machines pane: null = as the operator stocked it
 const FILLS = [[null, 'As stocked'], [0.3, 'Sparse'], [0.6, 'Half full'], [1, 'Full'], [2, 'Stuffed']];
 let fillPick = null; try { const v = localStorage.getItem('ct-fill'); fillPick = v === null || v === 'null' ? null : +v; } catch {}
-function loadMachine(m, meta) {
+function loadMachine(m, meta, { forRanked = false } = {}) {
+  if (!forRanked) voidRanked('You changed the machine.');
   cur = JSON.parse(JSON.stringify(m)); preset = meta;
-  if (fillPick != null && cur.format !== 'ufo') cur.prize.fill = fillPick;
+  if (fillPick != null && cur.format !== 'ufo' && !forRanked) cur.prize.fill = fillPick;
   sim.build(cur);
   ren.buildClaw(sim); ren.setCabinet(cur); ren.setMarquee(meta.name.replace(/^Custom: /, '')); ren.setDecor(themeOf(cur)); ren.setNeighbors(place); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
@@ -39,7 +41,7 @@ function loadMachine(m, meta) {
   document.querySelectorAll('.card').forEach(c => c.classList.toggle('on', c.dataset.id === meta.id));
   const one = cur.controls === 'oneshot';
   $('pad').style.display = one ? 'none' : ''; $('shot').style.display = one ? 'flex' : 'none';
-  buildTune(); renderStats(); setAct(); showFill(); tagHands();
+  buildTune(); renderStats(); setAct(); showFill(); tagHands(); rankedUI(); loadBoard();
   $('crowdNote').textContent = '';
   try { localStorage.setItem('ct-machine', meta.id); } catch {}
 }
@@ -51,7 +53,9 @@ function showFill() {
 }
 function coin() {
   if (sim.phase !== 'idle') return;
+  if (ranked && ranked.plays.length >= RANKED_PLAYS) return;
   audio();
+  if (ranked) { if (ranked.t0 == null) ranked.t0 = performance.now(); ranked.won = 0; }
   if (sim.aliveCount() < Math.ceil(sim.targetCount() * 0.6)) sim.restock();
   const play = eng.decide();
   lastPlay = play;
@@ -84,9 +88,9 @@ function toast(title, body, ms = 3400) {
 
 function handleEvents() {
   for (const e of sim.events.splice(0)) {
-    if (e.type === 'phase') { setAct(); if (e.data === 'close') { snd.thump(); snd.clack(); payoutBanner(); } if (e.data === 'release') snd.release(); }
+    if (e.type === 'phase') { setAct(); rankedUI(); if (e.data === 'close') { snd.thump(); snd.clack(); payoutBanner(); } if (e.data === 'release') snd.release(); }
     else if (e.type === 'spawn') ren.addPlush(e.data);
-    else if (e.type === 'win') { winPulse = performance.now() + 600; ren.flash(); haul.push(e.data.type); snd.prize(); }
+    else if (e.type === 'win') { if (ranked) ranked.won++; winPulse = performance.now() + 600; ren.flash(); haul.push(e.data.type); snd.prize(); }
     else if (e.type === 'slip') { const d = e.data; lastSlip = { cap: d.cap, need: d.need }; }
     else if (e.type === 'end') endPlay(e.data);
   }
@@ -106,7 +110,116 @@ function endPlay(res) {
   clearTimeout(idleT); idleT = setTimeout(() => { if (sim.phase === 'idle') snd.idle(); }, 6000);
   lastSlip = null; lastPlay = null;
   clearTimeout(payoutT); payoutT = setTimeout(() => $('payout').classList.remove('on'), 1400);
-  renderStats(); setAct();
+  if (ranked) { ranked.plays.push({ won: ranked.won, strong: !!pl.strong }); ranked.prizes += ranked.won; if (ranked.plays.length >= RANKED_PLAYS) finishRanked(); }
+  rankedUI(); renderStats(); setAct();
+}
+
+
+// ---------------- ranked runs ----------------
+// A ranked run is RANKED_PLAYS plays on a machine exactly as it ships (its factory settings, stocked as the operator
+// left it), with stock and payout luck seeded from the UTC day and the machine: everyone who plays it that day faces
+// the same pile and the same strong plays. Score = prizes won; ties go to the faster run. Anything that changes the
+// machine mid-run ends it without a score. Bests stay in this browser; the worldwide board is a small Worker.
+const RANKED_PLAYS = 10;
+const BOARD = (() => { try { const q = new URLSearchParams(location.search).get('board'); if (q && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(q)) return q; } catch {} return 'https://megaclaw-board.samuelling.workers.dev'; })();
+let ranked = null, boardState = { m: null, data: null, err: null }, lastResult = null;
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const baseId = () => (preset && (preset.base || preset.id)) || 'trainer';
+const basePreset = () => PRESETS.find(p => p.id === baseId());
+const fmtMs = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const bests = () => { try { return JSON.parse(localStorage.getItem('ct-best') || '{}'); } catch { return {}; } };
+const better = (a, b) => !b || a.prizes > b.prizes || (a.prizes === b.prizes && a.ms < b.ms);
+async function api(path, body) {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const r = await fetch(BOARD + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal } : { signal: ctl.signal });
+    const j = await r.json().catch(() => ({ error: 'no answer' }));
+    return r.ok ? j : { error: j.error || 'no answer' };
+  } catch { return { error: 'offline' }; } finally { clearTimeout(t); }
+}
+async function startRanked() {
+  if (!sim || sim.phase !== 'idle') return;
+  const p = basePreset(); if (!p) return;
+  $('rkStart').disabled = true;
+  const r = await api('/start', { m: p.id });
+  const day = r.day || utcDay();
+  voidRanked();
+  seedLuck(day + ':' + p.id);
+  loadMachine(p.m, p, { forRanked: true });
+  ranked = { m: p.id, run: r.run || null, day, t0: null, won: 0, prizes: 0, plays: [], online: !!r.run };
+  $('rkStart').disabled = false;
+  rankedUI();
+  toast('Ranked run', `${RANKED_PLAYS} plays on ${esc(p.name)} as it ships. Same pile and same luck for everyone today.${ranked.online ? '' : '<br>The board isn\'t answering, so this counts toward your own best only.'}`);
+  $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function voidRanked(reason) {
+  if (!ranked) return;
+  const had = ranked.plays.length || ranked.t0 != null;
+  ranked = null; freeLuck(); rankedUI();
+  if (reason && had) toast('Ranked run ended', esc(reason) + ' Ranked runs only count on the machine as it ships.');
+}
+function finishRanked() {
+  const r = ranked; ranked = null; freeLuck();
+  const res = { m: r.m, run: r.run, day: r.day, prizes: r.prizes, ms: Math.round(performance.now() - r.t0), plays: r.plays, online: r.online };
+  const all = bests(), prev = all[r.m], mine = { prizes: res.prizes, ms: res.ms, day: res.day };
+  res.newBest = better(mine, prev);
+  if (res.newBest) { all[r.m] = mine; try { localStorage.setItem('ct-best', JSON.stringify(all)); } catch {} }
+  lastResult = res; markCards(); rankedUI();
+  showDone();
+}
+function showDone(msg = '') {
+  const r = lastResult, d = $('rkDone'), p = PRESETS.find(x => x.id === r.m);
+  $('rkScore').textContent = r.prizes;
+  $('rkLine').textContent = `${r.prizes === 1 ? 'prize' : 'prizes'} in ${RANKED_PLAYS} plays on ${p.name} · ${fmtMs(r.ms)}${r.newBest ? ' · your new best here' : ''}`;
+  const canSend = r.online && r.run && !r.sent;
+  $('rkSend').hidden = !canSend; $('rkInit').closest('label').hidden = !canSend;
+  $('rkMsg').innerHTML = msg || (r.sent ? '' : r.online ? 'Put your initials on the board.' : 'The worldwide board wasn\'t answering when this run started, so it only counts toward your own best.');
+  try { $('rkInit').value = localStorage.getItem('ct-initials') || ''; } catch {}
+  if (!d.open) d.showModal();
+}
+async function sendScore() {
+  const r = lastResult, name = $('rkInit').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3);
+  if (name.length !== 3) { $('rkMsg').textContent = 'Three letters, like the old machines.'; return; }
+  try { localStorage.setItem('ct-initials', name); } catch {}
+  $('rkSend').disabled = true;
+  const j = await api('/finish', { run: r.run, prizes: r.prizes, ms: r.ms, plays: r.plays, name });
+  $('rkSend').disabled = false;
+  if (j.error) { $('rkMsg').textContent = j.error === 'offline' ? 'Couldn\'t reach the board. Try again in a moment.' : 'The board said: ' + j.error + '.'; return; }
+  r.sent = true; boardState = { m: r.m, data: j, err: null }; renderBoard();
+  showDone(`<b>#${j.rankToday}</b> today · <b>#${j.rankAll}</b> all time on this machine.`);
+}
+function rankedUI() {
+  const b = $('rkBadge'); if (!b) return;
+  if (ranked) { const live = sim && sim.phase !== 'idle', done = ranked.plays.length, left = RANKED_PLAYS - done; b.hidden = false;
+    b.textContent = live ? `RANKED · play ${done + 1} of ${RANKED_PLAYS} · ${ranked.prizes + ranked.won} won` : `RANKED · ${left} ${left === 1 ? 'play' : 'plays'} left · ${ranked.prizes} won`; }
+  else b.hidden = true;
+  const p = basePreset(); if (!p || !$('rkName')) return;
+  $('rkName').textContent = p.name;
+  $('rkStart').textContent = ranked ? 'Restart the ranked run' : `Start a ranked run on ${p.name}`;
+  const best = bests()[p.id];
+  $('rkBest').textContent = best ? `Your best here: ${best.prizes} ${best.prizes === 1 ? 'prize' : 'prizes'} in ${fmtMs(best.ms)} (${best.day}).` : 'No ranked run on this machine yet.';
+}
+async function loadBoard(force) {
+  const m = baseId();
+  if (!force && boardState.m === m && boardState.data) { renderBoard(); return; }
+  boardState = { m, data: null, err: null }; renderBoard();
+  const j = await api('/board?m=' + encodeURIComponent(m));
+  if (boardState.m !== m) return;
+  boardState = j.error ? { m, data: null, err: j.error } : { m, data: j, err: null }; renderBoard();
+}
+function renderBoard() {
+  const el = $('rkBoard'); if (!el) return;
+  const { data, err } = boardState;
+  if (err) { el.innerHTML = '<p class="cap">The worldwide board isn\'t answering right now. Ranked runs still count toward your own best.</p>'; return; }
+  if (!data) { el.innerHTML = '<p class="cap">Fetching the board…</p>'; return; }
+  const tab = (rows, title) => `<h3>${esc(title)}</h3>` + (rows.length ? `<ol class="board">${rows.map(r => `<li><b>${esc(r.name)}</b><span>${esc(r.prizes)} ${r.prizes === 1 ? 'prize' : 'prizes'}</span><span>${esc(fmtMs(r.ms))}</span>${title.startsWith('All') ? `<span class="d">${esc(r.day)}</span>` : ''}</li>`).join('')}</ol>` : '<p class="cap">Nobody yet. Be first.</p>');
+  el.innerHTML = tab(data.today, `Today (${data.day}, UTC)`) + tab(data.all, 'All time');
+}
+function markCards() {
+  const all = bests();
+  document.querySelectorAll('.card').forEach(c => { let t = c.querySelector('.best'); const b = all[c.dataset.id];
+    if (!b) { t?.remove(); return; } if (!t) { t = document.createElement('span'); t.className = 'best'; c.querySelector('b').after(t); }
+    t.textContent = `Best ${b.prizes}/${RANKED_PLAYS}`; });
 }
 
 // ---------------- HUD ----------------
@@ -190,6 +303,7 @@ function renderStats() {
 
 function crowd(n) {
   if (sim.phase !== 'idle') return;
+  if (ranked) { toast('Not during a ranked run', 'Strangers playing would use up the machine\'s luck. Finish the run first.'); return; }
   const seen = [];
   for (let i = 0; i < n; i++) {
     const d = eng.decide();
@@ -477,7 +591,7 @@ function syncSlider(id, val, digits = 1) { // keep the Tune tab honest when a re
 }
 function setupHands() {
   if (!globalThis.InvisibleHands) return;
-  const volt = (k, label) => ({ id: k, label, get: () => unlin(cur[k], 0, 48), set: v => { cur[k] = sim.m[k] = lin(v, 0, 48); syncSlider(k, cur[k]); } });
+  const volt = (k, label) => ({ id: k, label, get: () => unlin(cur[k], 0, 48), set: v => { voidRanked('A remote hand changed the coil.'); cur[k] = sim.m[k] = lin(v, 0, 48); syncSlider(k, cur[k]); } });
   hands = InvisibleHands.create({
     app: 'clawtrainer', name: 'MEGAclaw',
     params: [
@@ -489,9 +603,9 @@ function setupHands() {
       volt('carryV', 'Carry volts (weak play)'),
       volt('strongV', 'Payout-play volts'),
       { id: 'forceStrong', label: "Operator's thumb: make this play strong", kind: 'trig', get: () => 0,
-        set: v => { if (v > 0.5 && sim.play && sim.phase !== 'idle') sim.play.strong = true; } },
-      { id: 'gantrySpeed', label: 'Gantry speed', get: () => unlin(cur.gantrySpeed, 0.08, 0.4), set: v => { cur.gantrySpeed = sim.m.gantrySpeed = lin(v, 0.08, 0.4); syncSlider('gantrySpeed', cur.gantrySpeed, 2); } },
-      { id: 'bump', label: 'Bump the cabinet', kind: 'trig', get: () => 0, set: v => { if (v > 0.5) bumpCabinet(); } },
+        set: v => { if (v > 0.5 && sim.play && sim.phase !== 'idle') { voidRanked("The operator's thumb made a play strong."); sim.play.strong = true; } } },
+      { id: 'gantrySpeed', label: 'Gantry speed', get: () => unlin(cur.gantrySpeed, 0.08, 0.4), set: v => { voidRanked('A remote hand changed the gantry speed.'); cur.gantrySpeed = sim.m.gantrySpeed = lin(v, 0.08, 0.4); syncSlider('gantrySpeed', cur.gantrySpeed, 2); } },
+      { id: 'bump', label: 'Bump the cabinet', kind: 'trig', get: () => 0, set: v => { if (v > 0.5) { voidRanked('Someone bumped the cabinet.'); bumpCabinet(); } } },
       { id: 'orbit', label: 'Camera swing', get: () => orbitGet(), set: v => orbitSet(v) },
       { id: 'music', label: 'Music volume', get: () => snd.set.music, set: v => { snd.set.music = v; snd.apply(); const el = $('mix-music'); if (el) el.value = Math.round(v * 100); } },
       { id: 'depth3d', label: '3D-glasses depth', get: () => unlin(AG.depth, 0.3, 3), set: v => { AG.depth = +lin(v, 0.3, 3).toFixed(2); ren.setAnaglyph(AG); $('agDepth').value = AG.depth; $('agDepthO').textContent = AG.depth.toFixed(1) + '×'; } },
@@ -586,6 +700,7 @@ async function boot() {
   $('views').innerHTML = Object.entries(VIEWS).map(([k, v], i) => `<button data-v="${k}" class="${i ? '' : 'on'}">${esc(v.label)}</button>`).join('');
   $('views').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) view(b.dataset.v); });
   $('cards').innerHTML = PRESETS.map(p => `<button class="card" data-id="${p.id}"><b>${esc(p.name)}</b><span class="tag">${esc(p.tag)}</span><p>${esc(p.blurb)}</p></button>`).join('');
+  markCards();
   $('cards').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (!c || sim.phase !== 'idle') return; const p = PRESETS.find(x => x.id === c.dataset.id); loadMachine(p.m, p); $('stage').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   // up-front: these are games of chance on top of skill (first visit, then from the header button)
   const intro = $('intro'), closeIntro = () => { intro.close(); try { localStorage.setItem('ct-intro', '1'); } catch {} };
@@ -596,8 +711,13 @@ async function boot() {
   intro.addEventListener('cancel', () => { try { localStorage.setItem('ct-intro', '1'); } catch {} });
   let seen = false; try { seen = localStorage.getItem('ct-intro') === '1'; } catch {}
   if (!seen && !/[?&]nointro/.test(location.search)) intro.showModal();
-  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); });
-  $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; fillPick = null; try { localStorage.setItem('ct-fill', 'null'); } catch {} loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
+  $('tabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b)); document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + b.dataset.t)); if (b.dataset.t === 'ranked') loadBoard(true); });
+  $('rkStart').addEventListener('click', startRanked); $('rkSend').addEventListener('click', sendScore);
+  $('rkInit').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3); });
+  $('rkInit').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendScore(); e.stopPropagation(); });
+  $('rkAgain').addEventListener('click', () => { $('rkDone').close(); startRanked(); });
+  $('rkClose').addEventListener('click', () => { $('rkDone').close(); rankedUI(); loadBoard(true); });
+  $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; fillPick = null; try { localStorage.setItem('ct-fill', 'null'); } catch {} loadMachine(readTune(), { id: 'custom', base: baseId(), name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
   $('payBtn').addEventListener('click', togglePay);
   $('stBtn').addEventListener('click', () => cycleStereo()); setupGlasses(); $('mirBtn').addEventListener('click', toggleMirror);
@@ -644,7 +764,7 @@ async function boot() {
       load: gi && gi.state === 'holding' ? gi.weight : 0, volt: sim.volt, timeLeft: sim.timeLeft ?? 99, phase: sim.phase, cam: ren.camera });
   };
   ren.renderer.setAnimationLoop(loop); // drives both normal frames and XR frames
-  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine, setPlace, get hands() { return hands; } };
+  window.__ct = { sim, ren, get eng() { return eng; }, coin, act, view, runLab, crowd, PRESETS, loadMachine, setPlace, get hands() { return hands; }, rk: { get ranked() { return ranked; }, finish: finishRanked } };
 }
 boot().catch(err => { const l = $('loading'); if (l) l.innerHTML = `<div>Couldn't start<small>${esc(err.message || err)}</small></div>`; console.error(err); });
 }

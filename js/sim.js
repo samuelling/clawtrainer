@@ -2,6 +2,7 @@
 // Claw prongs are dynamic bodies on revolute joints; the coil is a closing torque that scales
 // with the square of coil voltage (solenoid force ~ current^2). Payout logic only ever changes
 // that voltage: exactly the lever real boards have.
+import { RNG } from './rng.js';
 import { PRIZES, SIZES } from './specs.js';
 
 // Cabinet formats (interior metres). Real references: mini cranes ~18-24" wide with a ~3" claw
@@ -324,18 +325,18 @@ export class Sim {
     const placed = [];
     if (CAB.bridge) { // one box across the bars, long side spanning the gap
       const type = types[0], spec = PRIZES[type];
-      const yaw = (Math.random() - 0.5) * 0.15, rot = quatAxisAngle(v3(0, 1, 0), yaw);
-      this._makePrize(type, s, v3((Math.random() - 0.5) * 0.04, 0.002, CAB.bridge.zc), rot, spec.palettes[Math.floor(Math.random() * spec.palettes.length)]);
+      const yaw = (RNG.stock() - 0.5) * 0.15, rot = quatAxisAngle(v3(0, 1, 0), yaw);
+      this._makePrize(type, s, v3((RNG.stock() - 0.5) * 0.04, 0.002, CAB.bridge.zc), rot, spec.palettes[Math.floor(RNG.stock() * spec.palettes.length)]);
       if (settle) for (let k = 0; k < 360; k++) this.world.step();
       return;
     }
     for (let i = 0; i < count; i++) {
       const type = types[i % types.length];
       const spec = PRIZES[type];
-      const yaw = Math.random() * Math.PI * 2;
+      const yaw = RNG.stock() * Math.PI * 2;
       let rot = quatAxisAngle(v3(0, 1, 0), yaw);
-      if (Math.random() < 0.45 && !spec.capsule) { // some lie on their backs/sides
-        const tip = quatAxisAngle(v3(Math.cos(yaw), 0, Math.sin(yaw)), (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2);
+      if (RNG.stock() < 0.45 && !spec.capsule) { // some lie on their backs/sides
+        const tip = quatAxisAngle(v3(Math.cos(yaw), 0, Math.sin(yaw)), (RNG.stock() < 0.5 ? 1 : -1) * Math.PI / 2);
         rot = qmul(tip, rot);
       }
       // bounding sphere of the prize (local), so it spawns fully inside the glass
@@ -343,7 +344,7 @@ export class Sim {
       const cw = rotv(rot, c0, v3());
       let best = null;
       for (let tries = 0; tries < 40; tries++) {
-        const x = (Math.random() - 0.5) * (W - 2 * R - 0.01), z = (Math.random() - 0.5) * (D - 2 * R - 0.01);
+        const x = (RNG.stock() - 0.5) * (W - 2 * R - 0.01), z = (RNG.stock() - 0.5) * (D - 2 * R - 0.01);
         if (inHole(x, z, R)) continue; // keep off the chute / pit
         let yc = R + 0.004;
         for (const q of placed) { const d = Math.hypot(x - q.x, z - q.z); if (d < R + q.R) yc = Math.max(yc, q.yc + Math.sqrt((R + q.R) ** 2 - d * d) + 0.004); }
@@ -356,7 +357,7 @@ export class Sim {
         best = { x, z, yc };
       }
       placed.push({ ...best, R });
-      const pal = spec.palettes[Math.floor(Math.random() * spec.palettes.length)];
+      const pal = spec.palettes[Math.floor(RNG.stock() * spec.palettes.length)];
       this._makePrize(type, s, v3(best.x - cw.x, best.yc - cw.y, best.z - cw.z), rot, pal);
     }
     if (!settle) return;
@@ -369,7 +370,7 @@ export class Sim {
     for (const p of this.plush) {
       const t = p.body.translation();
       if (t.y < 0.0 || t.y > 0.42 * CAB.TOP / 0.86 + 0.1 || inHole(t.x, t.z)) {
-        p.body.setTranslation(v3(CAB.W * (0.06 + Math.random() * 0.3), 0.37 * CAB.TOP / 0.86, CAB.D * (-0.22 + Math.random() * 0.3)), true);
+        p.body.setTranslation(v3(CAB.W * (0.06 + RNG.stock() * 0.3), 0.37 * CAB.TOP / 0.86, CAB.D * (-0.22 + RNG.stock() * 0.3)), true);
         p.body.setLinvel(v3(), true);
       }
     }
@@ -378,7 +379,7 @@ export class Sim {
       const bad = this.plush.filter(p => this._wallPen(p) < -0.002);
       if (!bad.length) break;
       for (const p of bad) {
-        p.body.setTranslation(v3(CAB.W * (0.08 + Math.random() * 0.3), CAB.TOP * 0.5, CAB.D * (Math.random() - 0.5) * 0.4), true);
+        p.body.setTranslation(v3(CAB.W * (0.08 + RNG.stock() * 0.3), CAB.TOP * 0.5, CAB.D * (RNG.stock() - 0.5) * 0.4), true);
         p.body.setLinvel(v3(), true); p.body.setAngvel(v3(), true);
       }
       this._settle(360);
@@ -419,7 +420,7 @@ export class Sim {
   coin(play) { // play = { strong, vMul } decided by the payout engine
     if (this.phase !== 'idle') return false;
     this.play = { ...play, startY: new Map(), lifted: new Set(), won: [], t0: 0, maxLift: 0 };
-    if (this.m.human) { this.holdT = 0; this.form = 0.85 + Math.random() * 0.3; this.tired = Math.min(1, (this.tired || 0) + 0.25); } // some grabs you're on form, some you're not
+    if (this.m.human) { this.holdT = 0; this.form = 0.85 + RNG.pay() * 0.3; this.tired = Math.min(1, (this.tired || 0) + 0.25); } // some grabs you're on form, some you're not
     for (const p of this.plush) if (p.alive) this.play.startY.set(p.id, p.body.translation().y);
     this.phase = this.m.controls === 'oneshot' ? 'shotX' : 'aim';
     this.t = 0;
@@ -697,16 +698,16 @@ export class Sim {
     if (CAB.bridge) {
       if (alive) return;
       const type = this.m.prize.types[0], spec = PRIZES[type];
-      const pz = this._makePrize(type, SIZES[this.m.prize.size] || 1, v3(0, 0.002, CAB.bridge.zc), quatAxisAngle(v3(0, 1, 0), (Math.random() - 0.5) * 0.15), spec.palettes[Math.floor(Math.random() * spec.palettes.length)]);
+      const pz = this._makePrize(type, SIZES[this.m.prize.size] || 1, v3(0, 0.002, CAB.bridge.zc), quatAxisAngle(v3(0, 1, 0), (RNG.stock() - 0.5) * 0.15), spec.palettes[Math.floor(RNG.stock() * spec.palettes.length)]);
       this._emit('spawn', pz); return;
     }
     const want = this.targetCount();
     const types = this.m.prize.types, s = SIZES[this.m.prize.size] || 1;
     for (let i = alive; i < want; i++) {
       const type = types[i % types.length], spec = PRIZES[type];
-      const { c0, R } = boundSphere(spec, s), rot = quatAxisAngle(v3(0, 1, 0), Math.random() * 6.28), cw = rotv(rot, c0, v3());
-      const x = Math.max(CHUTE.x1 + R + 0.01, Math.min(CAB.W / 2 - R - 0.01, (Math.random() - 0.3) * (CAB.W - 2 * R)));
-      const z = (Math.random() - 0.5) * (CAB.D - 2 * R - 0.02);
+      const { c0, R } = boundSphere(spec, s), rot = quatAxisAngle(v3(0, 1, 0), RNG.stock() * 6.28), cw = rotv(rot, c0, v3());
+      const x = Math.max(CHUTE.x1 + R + 0.01, Math.min(CAB.W / 2 - R - 0.01, (RNG.stock() - 0.3) * (CAB.W - 2 * R)));
+      const z = (RNG.stock() - 0.5) * (CAB.D - 2 * R - 0.02);
       const pz = this._makePrize(type, s, v3(x - cw.x, 0.42 * CAB.TOP / 0.86 + (i - alive) * 2.1 * R - cw.y, z - cw.z), rot, spec.palettes[i % spec.palettes.length]);
       this._emit('spawn', pz);
     }

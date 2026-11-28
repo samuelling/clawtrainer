@@ -1,0 +1,20 @@
+name = "megaclaw-board"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+
+# Ranked runs on MEGAclaw's factory machines. One Durable Object (SQLite) keeps the runs and the scores.
+[[durable_objects.bindings]]
+name = "BOARD"
+class_name = "Board"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Board"]
+
+# Starting runs: 20 a minute from one IP address (per Cloudflare location).
+[[ratelimits]]
+name = "STARTS"
+namespace_id = "48301"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
