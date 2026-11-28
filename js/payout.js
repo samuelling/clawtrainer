@@ -97,6 +97,13 @@ export const PRESETS = [
       prize: { types: ['beachball', 'bear', 'puffer', 'beachball', 'bunny'], size: 'J', count: 7, packing: 'loose' }, payout: { mode: 'everyN', N: 15, playCost: 10, prizeCost: 40 } }),
   },
   {
+    id: 'human', name: 'Human Claw', tag: 'A spaceman in a harness · pure skill + grip',
+    blurb: 'A giant rig with a person strapped face-down in a harness on the end of the line. You steer and drop; he grabs with his own arms. No payout schedule, no coil: only where you put him, what his arms can wrap, and how long he can hold on. His grip fades the longer he carries, and he tires a little if you send him straight back in.',
+    m: mk({ music: 'carnival', format: 'human', human: true, prongs: 2, tips: 'pad', clawScale: 8.3, prongLen: 3.9, openAngle: 1.15, torque48: 6, endurance: 5, headMass: 25, closeTime: 1.2, holdTime: 0.6, gripMu: 1.6,
+      pickupV: 48, carryV: 48, strongV: 48, dropLimit: 2.75, gantrySpeed: 0.5, gantryAccel: 1.2, chuteLip: 0.1, timer: 45,
+      prize: { types: ['bear', 'beachball', 'bunny', 'puffer', 'duck', 'beachball'], size: 'J', count: 10, packing: 'loose' }, payout: { mode: 'fair', N: 1, playCost: 5, prizeCost: 20 } }),
+  },
+  {
     id: 'ufo', name: 'UFO Bridge', tag: 'Japanese hashiwatashi · box on bars',
     blurb: 'A figure box resting on two parallel bars over a pit. The weak 2-arm claw can\'t lift it, it can only nudge, tilt and twist it. Turn it or stand it on end so it slips between the bars.',
     m: mk({ music: 'gacha', format: 'ufo', prongs: 2, tips: 'pad', prongYaw: Math.PI / 2, prongLen: 1.22, openAngle: 0.9, torque48: 0.3, gripMu: 1.8, pickupV: 30, carryV: 22, strongV: 30,

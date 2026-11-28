@@ -13,6 +13,7 @@ export const FORMATS = {
   mini: { label: 'Mini crane', W: 0.46, D: 0.40, TOP: 0.52, hole: 0.15 },
   jumbo: { label: 'Jumbo crane', W: 1.30, D: 1.10, TOP: 1.45, hole: 0.48 },
   giant: { label: 'Giant walk-in crane', W: 2.10, D: 1.80, TOP: 2.30, hole: 0.80 },
+  human: { label: 'Human claw rig', W: 2.80, D: 2.40, TOP: 3.00, hole: 0.90 },
   ufo: { label: 'UFO catcher bridge', W: 0.80, D: 0.70, TOP: 0.90, bridge: { zc: -0.1, gap: 0.178, barR: 0.012, hx: 0.26, hz: 0.22 } },
 };
 export const CAB = { W: 0.80, D: 0.66, TOP: 0.86, FLOOR: 0, format: 'standard', bridge: null };
@@ -416,6 +417,7 @@ export class Sim {
   coin(play) { // play = { strong, vMul } decided by the payout engine
     if (this.phase !== 'idle') return false;
     this.play = { ...play, startY: new Map(), lifted: new Set(), won: [], t0: 0, maxLift: 0 };
+    if (this.m.human) { this.holdT = 0; this.form = 0.85 + Math.random() * 0.3; this.tired = Math.min(1, (this.tired || 0) + 0.25); } // some grabs you're on form, some you're not
     for (const p of this.plush) if (p.alive) this.play.startY.set(p.id, p.body.translation().y);
     this.phase = this.m.controls === 'oneshot' ? 'shotX' : 'aim';
     this.t = 0;
@@ -433,7 +435,7 @@ export class Sim {
     return { pick: Math.min(V_REF, m.pickupV * k), carry: Math.min(V_REF, m.carryV * k) };
   }
 
-  _coilTorque(V) { return this.m.torque48 * (V / V_REF) ** 2; }
+  _coilTorque(V) { return this.m.torque48 * (V / V_REF) ** 2 * (this.m.human ? this.humanGrip ?? 1 : 1); }
 
   _moveGantry(tvx, tvz, dt) {
     const a = this.m.gantryAccel;
@@ -456,6 +458,11 @@ export class Sim {
   _substep(dt) {
     const m = this.m, inp = this.input;
     this.t += dt;
+    if (m.human) { // a person's grip, not a coil: it tires while held (and a little across back-to-back plays)
+      if (this.phase === 'close' || this.phase === 'rise' || this.phase === 'carry') this.holdT = (this.holdT || 0) + dt;
+      else if (this.phase === 'idle') this.tired = Math.max(0, (this.tired || 0) - dt / 40);
+      this.humanGrip = (this.form ?? 1) * (1 - 0.35 * (this.tired || 0)) * Math.max(0.12, Math.exp(-(this.holdT || 0) / (m.endurance || 5)));
+    }
     let coil = 0; // volts; 0 = open spring
     const V = this.voltages();
     switch (this.phase) {

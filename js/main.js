@@ -267,11 +267,11 @@ function buildTune() {
   $('tuneVolt').innerHTML = rng('pickupV', 'Pickup (grab)', 5, 48, 1, cur.pickupV, 'V') + rng('carryV', 'Carry', 5, 48, 1, cur.carryV, 'V')
     + rng('strongV', 'Strong / bonus', 5, 48, 1, cur.strongV, 'V') + rng('holdTime', 'Strength time', 0, 3, 0.1, cur.holdTime, 's');
   $('tunePhys').innerHTML = sel('format', 'Cabinet', Object.entries(FORMATS).map(([k, v]) => [k, v.label]), cur.format || 'standard')
-    + rng('clawScale', 'Claw size', 0.5, 4.5, 0.05, cur.clawScale ?? 1, '×')
+    + rng('clawScale', 'Claw size', 0.5, 9, 0.05, cur.clawScale ?? 1, '×')
     + sel('prongs', 'Claw', [[3, '3-prong'], [2, '2-prong']], cur.prongs) + sel('tips', 'Finger tips', [['', 'Hooked wire'], ['pad', 'Flat rubber pads']], cur.tips || '')
     + rng('torque48', 'Coil strength at 48 V', 0.01, 120, 0.01, cur.torque48, ' N·m')
     + rng('openAngle', 'Claw opening', 0.6, 1.2, 0.05, cur.openAngle, ' rad') + rng('prongLen', 'Prong length', 0.7, 6, 0.05, cur.prongLen, '×')
-    + rng('dropLimit', 'Drop-depth limit', 0.3, 2.3, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
+    + rng('dropLimit', 'Drop-depth limit', 0.3, 3, 0.01, cur.dropLimit, ' m') + rng('gantrySpeed', 'Gantry speed', 0.08, 0.4, 0.01, cur.gantrySpeed, ' m/s')
     + rng('gantryAccel', 'Gantry jerk', 0.5, 6, 0.1, cur.gantryAccel, ' m/s²') + rng('chuteLip', 'Chute guard', 0.01, 0.18, 0.01, cur.chuteLip, ' m')
     + rng('fabricGrip', 'Fabric grip', 0.3, 1.5, 0.05, cur.fabricGrip, '×') + rng('timer', 'Game timer', 5, 60, 1, cur.timer, 's')
     + sel('controls', 'Controls', [['joystick', 'Joystick'], ['oneshot', 'Two-button one-shot']], cur.controls)
@@ -290,7 +290,7 @@ function buildTune() {
     $('o-fill').textContent = `${Math.round(f * 100)}% · ${n} prize${n === 1 ? '' : 's'}${f > 1.05 ? ' (piled)' : ''}`; };
   $('t-fill').addEventListener('input', fillOut); $('t-size').addEventListener('change', fillOut); $('tuneTypes').addEventListener('change', fillOut); fillOut();
   // picking a cabinet suggests a claw that fits it (you can still override)
-  const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.82, 0.0045, 0.5], jumbo: [2.4, 3.1, 6, 1.42], giant: [4, 5.2, 60, 2.2], ufo: [1, 1.22, 0.3, 0.84] };
+  const FIT = { standard: [1, 1.45, 0.06, 0.78], mini: [0.55, 0.82, 0.0045, 0.5], jumbo: [2.4, 3.1, 6, 1.42], giant: [4, 5.2, 60, 2.2], human: [8.3, 3.9, 6, 2.75], ufo: [1, 1.22, 0.3, 0.84] };
   $('t-format').addEventListener('change', () => { const f = FIT[$('t-format').value]; if (!f) return;
     for (const [id, val] of [['clawScale', f[0]], ['prongLen', f[1]], ['torque48', f[2]], ['dropLimit', f[3]]]) { $('t-' + id).value = val; $('t-' + id).dispatchEvent(new Event('input')); } });
   const mn = () => { $('modeNote').textContent = MODES[$('t-mode').value].short; };

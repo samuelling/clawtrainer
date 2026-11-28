@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PRIZES, SIZES } from './specs.js';
 import { CAB, CHUTE, HOLES } from './sim.js';
 
@@ -75,6 +76,20 @@ function drawMarquee(g, w, h, title) {
   g.font = '400 30px "Dela Gothic One", sans-serif'; g.textAlign = 'center'; g.lineWidth = 7; g.strokeStyle = '#1a0630';
   const kana = '★ クレーンゲーム ★ 景品ゲット！ ★'; g.strokeText(kana, w / 2, h * 0.14 + 18); g.fillStyle = '#ffe600'; g.fillText(kana, w / 2, h * 0.14 + 18);
   g.restore();
+}
+
+// The spaceman from the Garden of Delight: fifteen rigid shells, each mesh's origin at its joint (standing, 1.8 m).
+const RIG = { pelvis: null, torso: 'pelvis', head: 'torso', armU_L: 'torso', armL_L: 'armU_L', hand_L: 'armL_L', armU_R: 'torso', armL_R: 'armU_R', hand_R: 'armL_R',
+  thigh_L: 'pelvis', shin_L: 'thigh_L', foot_L: 'shin_L', thigh_R: 'pelvis', shin_R: 'thigh_R', foot_R: 'shin_R' };
+const ARM = ['armU', 'armL', 'hand'];
+let astroP = null;
+function loadAstronaut() {
+  return astroP ||= new Promise((res, rej) => new GLTFLoader().load('assets/astronaut.json', g => res(g.scene), undefined, rej));
+}
+function suitMaterial() { // flat cel shading from the suit's painted vertex colours; alpha .6 marks the glow strips
+  const m = new THREE.MeshToonMaterial({ vertexColors: true });
+  m.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n#if defined( USE_COLOR_ALPHA )\nif (vColor.a > 0.5 && vColor.a < 0.7) totalEmissiveRadiance += vColor.rgb * 1.4;\n#endif'); };
+  return m;
 }
 
 export class Renderer {
@@ -185,6 +200,10 @@ export class Renderer {
       const p = new THREE.PointLight(PINK, 0.35, 1.6 * VK, 2); p.position.set(x, 0.5 * TOP / 0.86, 0.36); g.add(p);
     }
     const tl = new THREE.PointLight(TEAL, 0.5, 1.8, 2); tl.position.set(0, -0.25, CAB.D / 2 + 0.37); g.add(tl);
+    if (VK > 1.6) { // a room-sized cabinet needs its own lighting rig, not one lamp in the lid
+      const key = new THREE.DirectionalLight(0xfff2ea, 0.9 + 0.25 * VK); key.position.set(0.6 * W, TOP * 1.6, CAB.D * 1.8); key.target.position.set(0, TOP * 0.25, 0); g.add(key, key.target);
+      for (const x of [-W / 3, W / 3]) { const pl = new THREE.PointLight(0xffe8f6, 2.2 * VK, 4 * VK, 1.6); pl.position.set(x, TOP * 0.85, 0); g.add(pl); }
+    }
   }
 
   // soft additive halo around a neon tube (cheap stand-in for bloom)
@@ -350,7 +369,10 @@ export class Renderer {
     for (const p of this.prongM) this.scene.remove(p);
     this.prongM = [];
     const cs = this.cs = sim.m.clawScale ?? 1;
-    this.headM.scale.setScalar(cs); this.trolley.scale.setScalar(Math.max(1, cs * 0.8)); this.cord.scale.x = this.cord.scale.z = Math.sqrt(cs);
+    this.human = !!sim.m.human;
+    this.headM.scale.setScalar(cs); this.trolley.scale.setScalar(Math.min(3, Math.max(1, cs * 0.8))); this.cord.scale.x = this.cord.scale.z = Math.min(2.2, Math.sqrt(cs));
+    if (this.spaceman) this.spaceman.all.forEach(o => { o.visible = this.human; });
+    if (this.human && !this.spaceman) loadAstronaut().then(sc => { this._buildSpaceman(sc); this.spaceman.all.forEach(o => { o.visible = this.human; }); }, () => {});
     for (const p of sim.prongs) {
       const grp = new THREE.Group();
       const pts = p.prof.map(v => new THREE.Vector3(...v));
@@ -623,8 +645,11 @@ export class Renderer {
     const L = Math.max(0.01, CAB.TOP + 0.04 * cs - (h.y + 0.037 * cs));
     this.cord.position.set(sim.gpos.x, CAB.TOP + 0.04 * cs - 0.02, sim.gpos.z);
     this.cord.scale.y = L;
+    this.headM.visible = !this.human;
+    if (this.human && this.spaceman) this._syncSpaceman(sim);
     sim.prongs.forEach((p, i) => {
       const m = this.prongM[i]; if (!m) return;
+      m.visible = !this.human; // the person's arms replace the prongs (nothing drawn until the suit has loaded)
       const t = p.body.translation(), q = p.body.rotation();
       m.position.set(t.x, t.y, t.z); m.quaternion.set(q.x, q.y, q.z, q.w);
     });
@@ -634,6 +659,48 @@ export class Renderer {
   }
 
   flash() { this.chuteGlow.material.emissiveIntensity = 4; }
+
+  // a person on the line: body and legs ride the harness; each arm follows one of the claw's two "prongs"
+  _buildSpaceman(sc) {
+    sc.updateMatrixWorld(true);
+    const mat = suitMaterial(), mesh = {}, joint = {};
+    sc.traverse(o => { if (o.isMesh && o.name in RIG) { mesh[o.name] = o; joint[o.name] = o.getWorldPosition(new THREE.Vector3()); } });
+    if (Object.keys(mesh).length < 15) return;
+    const B = {}, root = new THREE.Group(), all = [root], arms = {};
+    for (const n in RIG) {
+      if (ARM.some(a => n.startsWith(a))) continue; // arms live in the world, steered by the physics
+      B[n] = new THREE.Group(); B[n].position.copy(joint[n]); if (RIG[n]) B[n].position.sub(joint[RIG[n]]);
+      const mm = new THREE.Mesh(mesh[n].geometry, mat); mm.castShadow = true; B[n].add(mm);
+    }
+    for (const n in B) (RIG[n] ? B[RIG[n]] : root).add(B[n]);
+    for (const side of ['L', 'R']) {
+      arms[side] = ARM.map(a => { const g = new THREE.Group(), mm = new THREE.Mesh(mesh[`${a}_${side}`].geometry, mat); mm.castShadow = true; g.add(mm); this.scene.add(g); all.push(g); return g; });
+      arms[side].rest = [joint[`armL_${side}`].clone().sub(joint[`armU_${side}`]).normalize(), joint[`hand_${side}`].clone().sub(joint[`armL_${side}`]).normalize()];
+    }
+    this.scene.add(root);
+    this.spaceman = { root, B, arms, all, shoulderY: joint.armU_L.y };
+  }
+
+  _syncSpaceman(sim) {
+    const S = this.spaceman, hq = sim.head.rotation(), Q = new THREE.Quaternion(hq.x, hq.y, hq.z, hq.w);
+    const lie = Q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2)); // face-down, head toward the glass
+    const sides = { L: sim.prongs[0], R: sim.prongs[1] }, W = (p, k) => { const v = sim.tipWorld(p, k); return new THREE.Vector3(v.x, v.y, v.z); };
+    const mid = W(sides.L, 0).add(W(sides.R, 0)).multiplyScalar(0.5);
+    S.root.quaternion.copy(lie);
+    S.root.position.copy(mid).sub(new THREE.Vector3(0, S.shoulderY, 0).applyQuaternion(lie));
+    for (const side of ['L', 'R']) { // shoulder -> elbow -> hand, straight from the arm's physics
+      const p = sides[side], a = S.arms[side], P = [W(p, 0), W(p, 1), W(p, 2)];
+      for (let k = 0; k < 2; k++) {
+        const dir = P[k + 1].clone().sub(P[k]).normalize(), q = new THREE.Quaternion().setFromUnitVectors(a.rest[k], dir);
+        a[k].position.copy(P[k]); a[k].quaternion.copy(q);
+      }
+      a[2].position.copy(P[2]); a[2].quaternion.copy(a[1].quaternion);
+    }
+    const t = performance.now() / 1000, kick = sim.phase === 'idle' ? 0.12 : 0.35; // dangling legs, knees bent up behind
+    S.B.thigh_L.rotation.x = 0.25 + kick * 0.4 * Math.sin(t * 3.1); S.B.thigh_R.rotation.x = 0.25 + kick * 0.4 * Math.sin(t * 3.1 + 2);
+    S.B.shin_L.rotation.x = Math.PI / 2 + kick * Math.sin(t * 3.1 + 0.6); S.B.shin_R.rotation.x = Math.PI / 2 + kick * Math.sin(t * 3.1 + 2.6);
+    S.B.head.rotation.x = -0.5; // looking down the pile
+  }
 
   setStereo(mode) {
     this.stereoMode = mode;
