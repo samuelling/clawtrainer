@@ -1,4 +1,4 @@
-// ClawTrainer sound: everything is synthesised live with WebAudio (no audio files).
+// MEGAclaw sound: everything is synthesised live with WebAudio (no audio files).
 // Music + machine sounds come out of the cabinet (a positional source, so it is spatial in VR);
 // the arcade ambience is around you. The claw coil's hum scales with its voltage, as on a real
 // machine, so a strong grip literally sounds stronger.

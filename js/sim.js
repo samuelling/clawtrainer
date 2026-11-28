@@ -1,4 +1,4 @@
-// ClawTrainer physics core. No rendering here, so it also runs under Node for calibration.
+// MEGAclaw physics core. No rendering here, so it also runs under Node for calibration.
 // Claw prongs are dynamic bodies on revolute joints; the coil is a closing torque that scales
 // with the square of coil voltage (solenoid force ~ current^2). Payout logic only ever changes
 // that voltage: exactly the lever real boards have.

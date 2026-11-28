@@ -1,4 +1,4 @@
-# ClawTrainer
+# MEGAclaw
 
 A 3D claw-machine simulator for practising, and for seeing how payout logic really works.
 

@@ -479,7 +479,7 @@ function setupHands() {
   if (!globalThis.InvisibleHands) return;
   const volt = (k, label) => ({ id: k, label, get: () => unlin(cur[k], 0, 48), set: v => { cur[k] = sim.m[k] = lin(v, 0, 48); syncSlider(k, cur[k]); } });
   hands = InvisibleHands.create({
-    app: 'clawtrainer', name: 'ClawTrainer',
+    app: 'clawtrainer', name: 'MEGAclaw',
     params: [
       { id: 'stickX', label: 'Joystick left–right', get: () => remote.x, set: v => { remote.x = v; } },
       { id: 'stickZ', label: 'Joystick back–front', get: () => remote.z, set: v => { remote.z = v; } },

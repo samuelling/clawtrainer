@@ -463,7 +463,7 @@ export class Renderer {
     const canopy = new THREE.Mesh(new RoundedBoxGeometry(W + 0.12, 0.2, D + 0.12, 4, 0.02), pinkShell);
     canopy.position.set(0, TOP + 0.2, 0); g.add(canopy);
     this.lid = [canopy];
-    const mq = canvasTex(1024, 256, (c, w, h) => drawMarquee(c, w, h, this.marqueeTitle || 'CLAWTRAINER'));
+    const mq = canvasTex(1024, 256, (c, w, h) => drawMarquee(c, w, h, this.marqueeTitle || 'MEGACLAW'));
     this.marqueeTex = mq;
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.06, 0.19 * Math.min(1.4, W / 0.8)), new THREE.MeshStandardMaterial({ map: mq, emissive: 0xffffff, emissiveMap: mq, emissiveIntensity: 1.6 }));
     sign.position.set(0, TOP + 0.2, D / 2 + 0.062); g.add(sign); this.lid.push(sign);

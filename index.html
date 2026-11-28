@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ClawTrainer</title>
+<title>MEGAclaw</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Ccircle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%23ff3ea5%22/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -31,6 +31,7 @@ button{cursor:pointer}
 .logo .word span{display:inline-block;color:var(--c);-webkit-text-stroke:clamp(1.5px,.25vw,3px) #1a0630;
   text-shadow:0 2px 0 #fff,1px 3px 0 #fff,2px 5px 0 #1a0630,3px 7px 0 #ff3ea5,4px 9px 0 #1a0630,0 0 22px rgba(255,62,165,.55);
   animation:hop 2.6s cubic-bezier(.3,1.6,.5,1) infinite;animation-delay:calc(var(--i)*.09s)}
+.logo .word .mg{font-size:.78em;vertical-align:.06em}
 .logo .kana{font-family:"Dela Gothic One",sans-serif;font-size:clamp(11px,1.5vw,16px);color:#ffe600;-webkit-text-stroke:.6px #1a0630;letter-spacing:.12em;margin:4px 0 0 4px;
   text-shadow:1px 1px 0 #c2002f,2px 2px 0 #1a0630;transform:skewX(4deg)}
 .burst{position:relative;flex:none;display:grid;place-items:center;width:clamp(48px,6.5vw,70px);aspect-ratio:1;font-family:"Dela Gothic One",sans-serif;font-size:clamp(9px,1.15vw,13px);line-height:1;color:#c2002f;text-align:center;transform:rotate(12deg);
@@ -169,7 +170,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/","rapier":"https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs"}}</script>
 </head>
 <body>
-<header class="bar"><h1 class="logo" aria-label="ClawTrainer"><span class="word" aria-hidden="true"><span style="--c:#ff3ea5;--i:0">C</span><span style="--c:#ffe600;--i:1">L</span><span style="--c:#2ff3dc;--i:2">A</span><span style="--c:#ff8a00;--i:3">W</span><span style="--c:#b06bff;--i:4">T</span><span style="--c:#ff3ea5;--i:5">R</span><span style="--c:#7dff5a;--i:6">A</span><span style="--c:#ffe600;--i:7">I</span><span style="--c:#2ff3dc;--i:8">N</span><span style="--c:#ff4d6d;--i:9">E</span><span style="--c:#ff8a00;--i:10">R</span></span><span class="kana" aria-hidden="true">★ クレーンゲーム道場 ★</span></h1><div class="burst" aria-hidden="true">景品<br>ゲット!</div><button class="introBtn" id="introBtn" title="Skill, chance, and who decides">Skill or chance?</button><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
+<header class="bar"><h1 class="logo" aria-label="MEGAclaw"><span class="word" aria-hidden="true"><span class="mg" style="--c:#ffe600;--i:0">M</span><span class="mg" style="--c:#ff8a00;--i:1">E</span><span class="mg" style="--c:#ff3ea5;--i:2">G</span><span class="mg" style="--c:#b06bff;--i:3">A</span><span style="--c:#2ff3dc;--i:4">C</span><span style="--c:#7dff5a;--i:5">L</span><span style="--c:#ff4d6d;--i:6">A</span><span style="--c:#ffe600;--i:7">W</span></span><span class="kana" aria-hidden="true">★ クレーンゲーム道場 ★</span></h1><div class="burst" aria-hidden="true">景品<br>ゲット!</div><button class="introBtn" id="introBtn" title="Skill, chance, and who decides">Skill or chance?</button><div class="mach"><b id="mName">Honest Crane</b><span id="mTag">Fair · 3-prong</span></div></header>
 <main>
 <dialog id="intro" aria-labelledby="introH"><div class="in">
   <h2 id="introH">Skill × Chance</h2>
