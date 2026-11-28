@@ -259,16 +259,7 @@ export class Renderer {
     const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.029, 0.006, 32), al); bot.position.y = -0.058;
     can.add(body, top, bot); can.traverse(o => { o.castShadow = true; });
     can.position.set(0.21, -0.075 + 0.061, D / 2 + 0.11); can.rotation.set(0.18, 0.6, 0); g.add(can);
-    // 2. a height ruler on the front corner post, floor to the top of the glass, ticks every 10 cm
-    const H = TOP - CAB.floor, tex = canvasTex(64, Math.round(256 * H), (c, w, h) => {
-      c.fillStyle = 'rgba(255,240,170,.92)'; c.fillRect(0, 0, w, h); c.fillStyle = '#1a0630'; c.font = '700 15px sans-serif';
-      for (let cm = 0; cm <= H * 100 + 0.1; cm += 1) { const y = h - (cm / (H * 100)) * h, big = cm % 10 === 0, lab = cm % 50 === 0;
-        if (cm % 5 && cm < H * 100) continue; c.fillRect(0, y - (lab ? 1.5 : 1), lab ? w * 0.7 : big ? w * 0.45 : w * 0.25, lab ? 3 : 2);
-        if (lab && cm > 0 && cm < H * 100 - 4) c.fillText(cm % 100 ? (cm / 100).toFixed(1) : cm / 100 + ' m', 4, y + 16); }
-    });
-    const ruler = new THREE.Mesh(new THREE.PlaneGeometry(0.045, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
-    ruler.position.set(side * (W / 2 + 0.032), CAB.floor + H / 2, D / 2 + 0.064); g.add(ruler);
-    // 3. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
+    // 2. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
     loadAstronaut().then(sc => {
       if (this.sizeG !== g) return;
       const man = sc.clone(true), mat = suitMaterial(); man.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; } });
