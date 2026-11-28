@@ -30,7 +30,7 @@ function loadMachine(m, meta) {
   cur = JSON.parse(JSON.stringify(m)); preset = meta;
   if (fillPick != null && cur.format !== 'ufo') cur.prize.fill = fillPick;
   sim.build(cur);
-  ren.buildClaw(sim); ren.setCabinet(cur); ren.setMarquee(meta.name.replace(/^Custom: /, '')); ren.setNeighbors(place); ren.clearPlush();
+  ren.buildClaw(sim); ren.setCabinet(cur); ren.setMarquee(meta.name.replace(/^Custom: /, '')); ren.setDecor(themeOf(cur)); ren.setNeighbors(place); ren.clearPlush();
   for (const p of sim.plush) ren.addPlush(p);
   eng = new Engine(cur.payout);
   snd.setStyle(cur.music || 'arcade');
@@ -46,7 +46,8 @@ function loadMachine(m, meta) {
 
 function showFill() {
   document.querySelectorAll('#fill button').forEach(b => b.classList.toggle('on', b.dataset.f === String(fillPick)));
-  $('fillNote').textContent = cur.format === 'ufo' ? 'A bridge machine always holds one box.' : `This machine now holds ${sim.targetCount()} prizes.`;
+  const cm = (v) => Math.round(v * 100), tall = (CAB.TOP + 0.67 + 0.3).toFixed(1);
+  $('fillNote').textContent = `Glass box ${cm(CAB.W)} × ${cm(CAB.D)} cm and ${cm(CAB.TOP)} cm tall; the whole cabinet stands about ${tall} m. ` + (cur.format === 'ufo' ? 'A bridge machine always holds one box.' : `It holds ${sim.targetCount()} prizes.`);
 }
 function coin() {
   if (sim.phase !== 'idle') return;
@@ -529,6 +530,52 @@ function orbitSet(v) {
   c.x = t.x + Math.sin(a) * r; c.z = t.z + Math.cos(a) * r;
 }
 
+// back-wall decor follows the machine's kind (its music tells us which)
+function themeOf(m) {
+  if (m.human) return 'space';
+  if (m.format === 'ufo') return 'ufo';
+  return { arcade: 'arcade', kawaii: 'kawaii', carnival: 'carnival', cpop: 'cpop', eurodance: 'eurodance', lounge: 'casino', gacha: 'gacha', ragtime: 'vintage', darkwave: 'shark' }[m.music] || 'arcade';
+}
+
+// ---- mirror mode: your face in the circle on the back wall. The camera stays in this page; nothing is sent anywhere. ----
+let mirror = null; // { stream, video, timer, det }
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3';
+async function faceDetector() {
+  if ('FaceDetector' in globalThis) { try { const fd = new globalThis.FaceDetector({ fastMode: true, maxDetectedFaces: 1 }); return { detect: async (v) => { const f = (await fd.detect(v))[0]; return f && f.boundingBox; } }; } catch {} }
+  try {
+    const { FilesetResolver, FaceDetector } = await import(MP + '/vision_bundle.mjs');
+    const files = await FilesetResolver.forVisionTasks(MP + '/wasm');
+    const fd = await FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite', delegate: 'GPU' }, runningMode: 'VIDEO', minDetectionConfidence: 0.5 });
+    return { detect: async (v) => { const d = fd.detectForVideo(v, performance.now()).detections[0]; if (!d) return null; const b = d.boundingBox; return { x: b.originX, y: b.originY, width: b.width, height: b.height }; } };
+  } catch (e) { console.warn('no face detector', e); return null; }
+}
+async function toggleMirror() {
+  const btn = $('mirBtn');
+  if (mirror) { clearInterval(mirror.timer); mirror.stream.getTracks().forEach(t => t.stop()); mirror = null; ren.setMirror(null); btn.textContent = 'Mirror: off'; btn.classList.remove('on'); return; }
+  btn.textContent = 'Mirror: asking…';
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }); }
+  catch { btn.textContent = 'Mirror: off'; toast('No camera', 'Mirror mode needs camera access. The circle keeps its decor.'); return; }
+  const video = Object.assign(document.createElement('video'), { srcObject: stream, muted: true, playsInline: true }); await video.play();
+  mirror = { stream, video, det: null, c: { x: 0.5, y: 0.45, s: 0.9 } };
+  ren.setMirror(video); btn.textContent = 'Mirror: on'; btn.classList.add('on');
+  mirror.det = await faceDetector();
+  if (!mirror) return;
+  if (!mirror.det) toast('Mirror on', 'Face tracking isn\'t available in this browser, so the mirror shows the middle of the camera.');
+  let busy = false;
+  mirror.timer = setInterval(async () => {
+    if (!mirror || busy || video.readyState < 2) return; busy = true;
+    try {
+      const b = mirror.det && await mirror.det.detect(video), c = mirror.c, vw = video.videoWidth, vh = video.videoHeight;
+      if (b) { // aim at the face, a little above centre, framed to about 1.8 face-heights
+        const tx = (b.x + b.width / 2) / vw, ty = (b.y + b.height * 0.45) / vh, ts = Math.min(1, (b.height * 1.8) / vh);
+        c.x += (tx - c.x) * 0.25; c.y += (ty - c.y) * 0.25; c.s += (ts - c.s) * 0.2;
+      }
+      ren.setMirrorCrop(c.x, c.y, c.s);
+    } catch {} busy = false;
+  }, 90);
+}
+
 async function boot() {
   await R.init();
   ren = new Renderer($('gl'));
@@ -553,7 +600,9 @@ async function boot() {
   $('apply').addEventListener('click', () => { if (sim.phase !== 'idle') return; fillPick = null; try { localStorage.setItem('ct-fill', 'null'); } catch {} loadMachine(readTune(), { id: 'custom', name: 'Custom: ' + preset.name.replace(/^Custom: /, ''), tag: MODES[$('t-mode').value].label }); });
   $('revealBtn').addEventListener('click', toggleReveal);
   $('payBtn').addEventListener('click', togglePay);
-  $('stBtn').addEventListener('click', () => cycleStereo()); setupGlasses();
+  $('stBtn').addEventListener('click', () => cycleStereo()); setupGlasses(); $('mirBtn').addEventListener('click', toggleMirror);
+  { let on = true; try { on = localStorage.getItem('ct-sizeref') !== '0'; } catch {} $('sizeRef').checked = on; ren.setSizeRefs(on);
+    $('sizeRef').addEventListener('change', (e) => { ren.setSizeRefs(e.target.checked); try { localStorage.setItem('ct-sizeref', e.target.checked ? '1' : '0'); } catch {} }); }
   // sound: unlock on the first gesture anywhere; mute button + mixer
   for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, audio, { once: true, capture: true });
   const sb = () => { $('sndBtn').textContent = 'Sound: ' + (snd.set.on ? 'on' : 'off'); };

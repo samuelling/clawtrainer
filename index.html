@@ -213,7 +213,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
   <div class="hud tr">
     <div class="views" id="views"></div>
     <span class="hint">Drag the scene to walk around the cabinet</span>
-    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><span id="handsBadge" class="hb"></span><button id="agBtn" title="Red-cyan (or other) 3D glasses: G">🟥🟦 3D glasses</button><button id="stBtn">Stereo: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
+    <div class="views" id="vr3d"><button id="vrBtn" hidden>Enter VR</button><span id="handsBadge" class="hb"></span><button id="agBtn" title="Red-cyan (or other) 3D glasses: G">🟥🟦 3D glasses</button><button id="stBtn">Stereo: off</button><button id="mirBtn" title="Turn the circle on the back wall into a mirror (uses your camera; nothing leaves this page)">Mirror: off</button><button id="gyBtn" hidden>Gyro look: off</button></div>
     <div class="agp" id="agPanel" hidden>
       <label>Glasses <select id="agType">
         <option value="dubois">Red-cyan · colour</option>
@@ -257,6 +257,7 @@ ol.src{font-size:13px;color:var(--dim);padding-left:20px}
     <h3>Where the cabinet stands</h3>
     <p class="cap">Machines usually stand in a row. A neighbour flush against yours means you can't walk round that side, only lean, and its glass, neon and stock clutter your view through the side panel. Press <kbd>B</kbd> to cycle.</p>
     <div class="seg" id="place"></div>
+    <label class="ck" style="display:flex;gap:8px;align-items:center;margin:4px 0 10px"><input type="checkbox" id="sizeRef" checked> Show size references: a 1.8 m spaceman beside the cabinet, a soda can on the panel and a height ruler on the corner post</label>
     <h3>How full</h3>
     <p class="cap">Operators stock some machines sparse and others stuffed to the glass. A sparse bed gives clean, isolated targets but more open fur for the claw to slip on; a stuffed one hides prizes under each other and wedges them, so lifts tear out of the pile. Changing the fill restocks the machine and starts a fresh session. Fine-tune it under Tune.</p>
     <div class="seg" id="fill"></div>

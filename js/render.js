@@ -92,6 +92,21 @@ function suitMaterial() { // flat cel shading from the suit's painted vertex col
   return m;
 }
 
+// back-wall decor per machine theme: centrepieces for the round spot, small shapes for the rest, and neon colours
+const DECOR = {
+  arcade:    { center: ['rings', 'star', 'bolt'], small: ['sparkle', 'star', 'circle', 'bolt'], cols: [0x6a7bff, 0xff3ea5, 0x2ff3dc, 0xffe600] },
+  kawaii:    { center: ['heart', 'star', 'rings'], small: ['heart', 'sparkle', 'star'], cols: [0xff6bcb, 0xffb3e6, 0x9d8bff, 0x7fe9ff] },
+  carnival:  { center: ['starburst', 'star', 'rings'], small: ['star', 'sparkle', 'circle'], cols: [0xffc21a, 0xff2d2d, 0xffffff, 0x2fa8ff] },
+  cpop:      { center: ['bolt', 'heart', 'rings'], small: ['sparkle', 'bolt', 'heart'], cols: [0xff2d87, 0x00e5ff, 0xb6ff00, 0xffffff] },
+  eurodance: { center: ['eq', 'rings', 'bolt'], small: ['sparkle', 'circle', 'diamond'], cols: [0x00e5ff, 0xff00d4, 0xfff200, 0x7a5cff] },
+  casino:    { center: ['dice', 'diamond', 'starburst'], small: ['diamond', 'dice', 'sparkle'], cols: [0xffd23f, 0xff2d2d, 0x2fff9b, 0xffffff] },
+  gacha:     { center: ['capsule', 'rings', 'star'], small: ['capsule', 'sparkle', 'star'], cols: [0xff5f5f, 0x5fd0ff, 0xffe066, 0xff8ae2] },
+  vintage:   { center: ['starburst', 'rings', 'diamond'], small: ['star', 'diamond'], cols: [0xffc46b, 0xfff2d0, 0xff7a3d] },
+  shark:     { center: ['fin', 'rings', 'diamond'], small: ['fin', 'circle', 'sparkle'], cols: [0x00e5c0, 0xff2448, 0x3a7bff] },
+  ufo:       { center: ['ufo', 'planet', 'rings'], small: ['sparkle', 'star', 'circle'], cols: [0x7dff5a, 0x2ff3dc, 0xb06bff, 0xffe600] },
+  space:     { center: ['blackhole', 'planet', 'ufo'], small: ['sparkle', 'planet', 'star'], cols: [0xffa32b, 0x8a5cff, 0x2ff3dc, 0xffffff] },
+};
+
 export class Renderer {
   constructor(canvas) {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -183,10 +198,131 @@ export class Renderer {
       const sx = f.userData.sx, x = sx * (CAB.W / 2 + 1.5);
       if (f.userData.sign) f.position.set(x - sx * 0.47, 0.35, -0.35 + 0.45); else f.position.set(x, 0.25, -0.35);
     }
+    this.scene.fog.near = 2.6 * VK; this.scene.fog.far = 6 * VK; // the arcade's haze, scaled so a giant cabinet isn't lost in it
+    this.camera.far = 20 * VK; this.camera.updateProjectionMatrix();
     const oc = this.controls;
     oc.minDistance = 0.55 * VK; oc.maxDistance = 2.4 * VK; oc.target.copy(TARGET);
     this.camera.position.set(...VIEWS.front.pos); oc.update();
     if (this.board) this.board.position.set(0, CAB.TOP + 0.44, CAB.D / 2 + 0.08);
+    this._sizeRefs();
+  }
+
+  // ---- size references: things everyone knows the size of, so a mini or a giant reads as one ----
+  setSizeRefs(on) { this.sizeOn = on; this._sizeRefs(); }
+  _sizeRefs() {
+    if (this.sizeG) { this.scene.remove(this.sizeG); this.sizeG = null; }
+    if (!this.sizeOn) return;
+    const { W, D, TOP } = CAB, g = this.sizeG = new THREE.Group(); this.scene.add(g);
+    const side = this.nbMode === 'left' ? 1 : -1, crowded = this.nbMode === 'both';
+    // 1. a 355 ml soda can (12.2 cm tall, 6.6 cm across) on the control panel, right of the button
+    const label = canvasTex(256, 128, (c, w, h) => { c.fillStyle = '#d9203a'; c.fillRect(0, 0, w, h); c.fillStyle = '#fff'; c.fillRect(0, h * 0.42, w, h * 0.16); c.font = '700 40px Bungee, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; c.fillText('FIZZ', w * 0.25, h * 0.27); c.fillText('FIZZ', w * 0.75, h * 0.27); c.fillStyle = '#d9203a'; c.font = '700 18px sans-serif'; c.fillText('355 ml', w * 0.25, h * 0.5); c.fillText('355 ml', w * 0.75, h * 0.5); });
+    const can = new THREE.Group(), al = new THREE.MeshStandardMaterial({ color: 0xd8dce4, metalness: 1, roughness: 0.25 });
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.033, 0.11, 32, 1, true), new THREE.MeshPhysicalMaterial({ map: label, metalness: 0.5, roughness: 0.3, clearcoat: 1 }));
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.033, 0.012, 32), al); top.position.y = 0.061;
+    const bot = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.029, 0.006, 32), al); bot.position.y = -0.058;
+    can.add(body, top, bot); can.traverse(o => { o.castShadow = true; });
+    can.position.set(0.21, -0.075 + 0.061, D / 2 + 0.11); can.rotation.set(0.18, 0.6, 0); g.add(can);
+    // 2. a height ruler on the front corner post, floor to the top of the glass, ticks every 10 cm
+    const H = TOP + 0.67, tex = canvasTex(64, Math.round(256 * H), (c, w, h) => {
+      c.fillStyle = 'rgba(255,240,170,.92)'; c.fillRect(0, 0, w, h); c.fillStyle = '#1a0630'; c.font = '700 15px sans-serif';
+      for (let cm = 0; cm <= H * 100 + 0.1; cm += 1) { const y = h - (cm / (H * 100)) * h, big = cm % 10 === 0, lab = cm % 50 === 0;
+        if (cm % 5 && cm < H * 100) continue; c.fillRect(0, y - (lab ? 1.5 : 1), lab ? w * 0.7 : big ? w * 0.45 : w * 0.25, lab ? 3 : 2);
+        if (lab && cm > 0 && cm < H * 100 - 4) c.fillText(cm % 100 ? (cm / 100).toFixed(1) : cm / 100 + ' m', 4, y + 16); }
+    });
+    const ruler = new THREE.Mesh(new THREE.PlaneGeometry(0.045, H), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
+    ruler.position.set(side * (W / 2 + 0.032), -0.67 + H / 2, D / 2 + 0.064); g.add(ruler);
+    // 3. a person: the Garden of Delight spaceman, 1.8 m in his boots, standing beside the cabinet
+    loadAstronaut().then(sc => {
+      if (this.sizeG !== g) return;
+      const man = sc.clone(true), mat = suitMaterial(); man.traverse(o => { if (o.isMesh) { o.material = mat; o.castShadow = true; } });
+      man.position.set(crowded ? side * (W / 2 - 0.25) : side * (W / 2 + 0.45), -0.67, crowded ? D / 2 + 0.75 : D / 2 - 0.15);
+      man.rotation.y = side * -0.35; g.add(man);
+    }, () => {});
+  }
+
+  // ---- back-wall decor ----
+  setDecor(theme) { this.decorTheme = theme; this._buildDecor(); }
+
+  _neonLine(pts, color, closed = false, rad = 0.005, glow = 0.12) { // a bent neon tube with its halo
+    const curve = new THREE.CatmullRomCurve3(pts, closed, 'catmullrom', 0.05), n = Math.max(24, pts.length * 6), g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, n, rad, 8, closed), this._neon(color, 2.6)));
+    g.add(this._halo(new THREE.TubeGeometry(curve, n, rad * 3.2, 8, closed), color, glow));
+    return g;
+  }
+
+  _shape(kind, R, cols) { // a neon drawing of `kind`, radius R, in the wall plane (x right, y up)
+    const g = new THREE.Group(), V = (x, y) => new THREE.Vector3(x * R, y * R, 0), c0 = cols[0], c1 = cols[1 % cols.length], c2 = cols[2 % cols.length];
+    const ring = (r, n = 64, cx = 0, cy = 0, sx = 1, sy = 1) => Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return V(cx + Math.cos(a) * r * sx, cy + Math.sin(a) * r * sy); });
+    const rad = Math.max(0.0035, R * 0.035), add = (pts, c, closed = true, k = 1) => g.add(this._neonLine(pts, c, closed, rad * k));
+    const star = (n, ro, ri, rot = Math.PI / 2) => Array.from({ length: 2 * n }, (_, i) => { const a = rot + (i * Math.PI) / n, r = i % 2 ? ri : ro; return V(Math.cos(a) * r, Math.sin(a) * r); });
+    switch (kind) {
+      case 'rings': add(ring(1), c0); add(ring(0.8), c1, true, 0.75); break;
+      case 'star': add(star(5, 1, 0.45), c0); break;
+      case 'sparkle': add(star(4, 1, 0.22, 0), c0); break;
+      case 'circle': add(ring(1, 40), c0); break;
+      case 'heart': add(Array.from({ length: 64 }, (_, i) => { const t = (i / 64) * Math.PI * 2; return V(Math.sin(t) ** 3, (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) / 16 + 0.1); }), c0); break;
+      case 'bolt': add([V(0.25, 1), V(-0.45, 0.05), V(0.05, 0.05), V(-0.3, -1), V(0.5, 0.15), V(0.0, 0.15), V(0.4, 1)], c0); break;
+      case 'diamond': add([V(0, 1), V(0.65, 0), V(0, -1), V(-0.65, 0)], c0); break;
+      case 'capsule': add(ring(1), c0); add([V(-1, 0), V(1, 0)], c1, false); add(ring(0.18, 24, 0, 0), c2, true, 0.7); break;
+      case 'starburst': add(ring(0.55, 48), c0); for (let i = 0; i < 16; i++) { const a = (i / 16) * Math.PI * 2, r1 = 0.68, r2 = i % 2 ? 0.95 : 0.82; add([V(Math.cos(a) * r1, Math.sin(a) * r1), V(Math.cos(a) * r2, Math.sin(a) * r2)], i % 2 ? c1 : c2, false, 0.7); } break;
+      case 'dice': add([V(-0.8, -0.8), V(0.8, -0.8), V(0.8, 0.8), V(-0.8, 0.8)], c0); for (const [x, y] of [[-0.45, 0.45], [0, 0], [0.45, -0.45], [0.45, 0.45], [-0.45, -0.45]]) add(ring(0.1, 16, x, y), c1, true, 0.8); break;
+      case 'fin': add([V(-1, -0.55), V(-0.35, -0.2), V(0.15, 0.6), V(0.25, 1), V(0.35, 0.2), V(0.6, -0.4), V(1, -0.55)], c0, false); add([V(-1, -0.75), V(-0.5, -0.62), V(0, -0.75), V(0.5, -0.62), V(1, -0.75)], c1, false, 0.7); break;
+      case 'ufo': add(ring(1, 48, 0, -0.05, 1, 0.3), c0); add(Array.from({ length: 17 }, (_, i) => { const a = (i / 16) * Math.PI; return V(Math.cos(a) * 0.45, 0.2 + Math.sin(a) * 0.45); }), c1, false); for (const x of [-0.35, 0, 0.35]) add([V(x * 0.6, -0.4), V(x * 1.4, -1)], c2, false, 0.6); break;
+      case 'planet': add(ring(0.6), c0); add(ring(1, 64, 0, 0, 1, 0.28).map(v => v.applyAxisAngle(new THREE.Vector3(0, 0, 1), -0.35)), c1, true, 0.7); break;
+      case 'blackhole': add(ring(0.42), c0); for (let k = 0; k < 2; k++) add(Array.from({ length: 40 }, (_, i) => { const t = i / 39, a = k * Math.PI + t * Math.PI * 2.2, r = 0.5 + t * 0.5; return V(Math.cos(a) * r, Math.sin(a) * r * 0.55); }), k ? c2 : c1, false, 0.7); break;
+      case 'eq': { const bars = []; for (let i = 0; i < 7; i++) { const x = -0.9 + i * 0.3, b = this._neonLine([V(x, -0.9), V(x, 0.9)], cols[i % cols.length], false, rad); b.userData.x = x; bars.push(b); g.add(b); }
+        g.userData.eq = bars; add([V(-1.05, -1), V(1.05, -1)], c0, false, 0.7); break; }
+      default: add(ring(1), c0);
+    }
+    return g;
+  }
+
+  _buildDecor() {
+    if (!this.decorG) return;
+    const G = this.decorG, S = this.decorSpot; G.clear(); this.decorAnim = [];
+    const T = DECOR[this.decorTheme] || DECOR.arcade, pick = (a) => a[Math.floor(Math.random() * a.length)];
+    const cols = [...T.cols].sort(() => Math.random() - 0.5);
+    // centrepiece: the round spot. With the mirror on, the mirror sits in it and the piece becomes its frame (rings).
+    const kind = this.mirror ? 'rings' : pick(T.center);
+    const c = this._shape(kind, S.r * (this.mirror ? 1.12 : 1), cols); c.position.set(S.x, S.y, S.z); G.add(c);
+    if (c.userData.eq) this.decorAnim.push((t) => c.userData.eq.forEach((b, i) => { b.scale.y = 0.35 + 0.65 * Math.abs(Math.sin(t * (2.1 + i * 0.37) + i)); }));
+    // a few small shapes scattered on the wall, kept clear of the centrepiece
+    const { W, TOP } = CAB, n = 3 + Math.floor(Math.random() * 4), placed = [{ x: S.x, y: S.y, r: S.r * 1.35 }];
+    for (let i = 0, tries = 0; i < n && tries < 80; tries++) {
+      const r = S.r * (0.18 + Math.random() * 0.22), x = (Math.random() - 0.5) * (W - 2 * r - 0.06), y = r + 0.08 * TOP + Math.random() * (TOP * 0.82 - 2 * r);
+      if (placed.some(p => Math.hypot(p.x - x, p.y - y) < p.r + r + 0.02)) continue;
+      placed.push({ x, y, r }); i++;
+      const sh = this._shape(pick(T.small), r, [cols[i % cols.length], cols[(i + 1) % cols.length], cols[(i + 2) % cols.length]]);
+      sh.position.set(x, y, S.z + 0.004); sh.rotation.z = (Math.random() - 0.5) * 0.6; G.add(sh);
+      if (Math.random() < 0.4) { const ph = Math.random() * 6, sp = 1.5 + Math.random() * 3; this.decorAnim.push((t) => { sh.visible = Math.sin(t * sp + ph) > -0.55; }); } // some blink
+    }
+    if (this.mirror) this._placeMirror();
+  }
+
+  // ---- mirror mode: the centre circle shows the player, face kept centred ----
+  setMirror(video) {
+    if (this.mirrorM) { this.decorG?.remove(this.mirrorM); this.mirrorM.geometry.dispose(); this.mirrorM.material.map?.dispose(); this.mirrorM = null; }
+    this.mirror = video || null;
+    this._buildDecor();
+  }
+
+  _placeMirror() {
+    const S = this.decorSpot, tex = new THREE.VideoTexture(this.mirror); tex.colorSpace = THREE.SRGBColorSpace;
+    const m = new THREE.Mesh(new THREE.CircleGeometry(S.r * 0.98, 64), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: false }));
+    m.scale.x = -1; // a mirror, not a camera: left is left
+    m.position.set(S.x, S.y, S.z + 0.002); this.decorG.add(m);
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(S.r * 0.98, 64), new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0.9, clearcoat: 1, depthWrite: false }));
+    glass.position.set(S.x, S.y, S.z + 0.004); this.decorG.add(glass);
+    this.mirrorM = m; this.setMirrorCrop(0.5, 0.5, 1);
+  }
+
+  // crop: face centre (cx, cy) and size (fraction of the frame's height), in video pixels' 0..1 space
+  setMirrorCrop(cx, cy, size) {
+    const m = this.mirrorM; if (!m) return; const v = this.mirror, tex = m.material.map;
+    const vw = v.videoWidth || 640, vh = v.videoHeight || 480, side = Math.min(vw, vh, size * vh);
+    const rx = side / vw, ry = side / vh;
+    tex.repeat.set(rx, ry);
+    tex.offset.set(Math.min(1 - rx, Math.max(0, cx - rx / 2)), Math.min(1 - ry, Math.max(0, 1 - cy - ry / 2)));
   }
 
   _lights(g) {
@@ -241,11 +377,11 @@ export class Renderer {
     const back = new THREE.Mesh(new THREE.PlaneGeometry(W, TOP + 0.1), new THREE.MeshStandardMaterial({ map: tiles, roughness: 0.35, emissive: 0xffffff, emissiveMap: tiles, emissiveIntensity: 0.04 }));
     back.position.set(0, (TOP + 0.1) / 2 - 0.02, -D / 2 - 0.005); back.receiveShadow = true; g.add(back);
     // neon sign on back wall
-    const rk = Math.min(W / 0.8, TOP / 0.86), ry = 0.5 * TOP / 0.86;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15 * rk, 0.007, 12, 80), this._neon(0x6a7bff, 2.6)); ring.position.set(0.08 * rk, ry, -D / 2 + 0.02); g.add(ring);
-    const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.12 * rk, 0.005, 12, 80), this._neon(PINK, 2.6)); ring2.position.set(0.08 * rk, ry, -D / 2 + 0.025); g.add(ring2);
-    const h1 = this._halo(new THREE.TorusGeometry(0.15 * rk, 0.022, 10, 80), 0x6a7bff, 0.13); h1.position.copy(ring.position); g.add(h1);
-    const h2 = this._halo(new THREE.TorusGeometry(0.12 * rk, 0.018, 10, 80), PINK, 0.13); h2.position.copy(ring2.position); g.add(h2);
+    // back-wall decor: a centrepiece (the spot the mirror takes) plus a few small neon shapes, themed per machine
+    const rk = Math.min(W / 0.8, TOP / 0.86);
+    this.decorSpot = { x: 0.08 * rk, y: 0.5 * TOP / 0.86, z: -D / 2 + 0.02, r: 0.15 * rk };
+    this.decorG = new THREE.Group(); g.add(this.decorG); this.decorAnim = [];
+    this._buildDecor();
     // side walls tiles (dim)
     for (const sx of [-1, 1]) {
       const sw = new THREE.Mesh(new THREE.PlaneGeometry(D, TOP + 0.1), new THREE.MeshPhysicalMaterial({ color: 0xffd6ee, roughness: 0.05, transparent: true, opacity: 0.08, envMapIntensity: 0.2, side: THREE.DoubleSide, depthWrite: false }));
@@ -568,6 +704,7 @@ export class Renderer {
       this.scene.add(g); this.neighbors.push(g);
     }
     for (const f of this.farCabs || []) f.visible = sides.length === 0;
+    this._sizeRefs();
   }
 
   // a static look-alike cabinet of the current format, stocked with the same kind of prizes
@@ -844,6 +981,7 @@ export class Renderer {
 
   frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
+    for (const f of this.decorAnim || []) f(now / 1000);
     if (this.flyTo && this.gyro) this.gyro.base = null;
     if (this.flyTo) {
       const f = this.flyTo; f.t = Math.min(1, f.t + dt * 2.2);
